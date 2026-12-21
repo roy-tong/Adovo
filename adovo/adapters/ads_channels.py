@@ -1,0 +1,143 @@
+"""Meta, Google (Search/Shopping/PMax), and TikTok report normalizers, loopback adapter & offline pack."""
+from __future__ import annotations
+
+import csv
+import io
+from typing import Any, Dict, List, Mapping, Optional, Sequence
+
+from ..pace.mutation_gateway import AdChannelTransportError
+from ..schemas import SCHEMA_OFFLINE_PACK, make_id, require_currency, utc_now_iso
+from ..store import PaceStore
+
+
+def parse_ad_channel_csv(csv_text: str, *, channel: str, currency: str = "USD") -> List[Dict[str, Any]]:
+    """Normalize exported CSV reports from Meta Ads Manager, Google Ads (PMax/Search), or TikTok Ads."""
+    ch = channel.strip().lower()
+    curr = require_currency(currency)
+    reader = csv.DictReader(io.StringIO(csv_text.strip()))
+    rows: List[Dict[str, Any]] = []
+    for raw in reader:
+        spend_float = float(raw.get("spend") or raw.get("Cost") or raw.get("Amount spent (USD)") or 0.0)
+        rev_float = float(
+            raw.get("claimed_revenue")
+            or raw.get("Conv. value")
+            or raw.get("Purchases conversion value")
+            or 0.0
+        )
+        rows.append(
+            {
+                "channel": ch,
+                "currency": str(raw.get("currency") or curr).upper(),
+                "campaign_name": str(raw.get("campaign_name") or raw.get("Campaign") or ""),
+                "arm_id": str(raw.get("arm_id") or raw.get("Ad name") or "unattributed"),
+                "pain_node_id": str(raw.get("pain_node_id") or ""),
+                "search_term": str(raw.get("search_term") or raw.get("Search term") or ""),
+                "optimization_goal": str(raw.get("optimization_goal") or "PURCHASE"),
+                "spend_minor": int(round(spend_float * 100)),
+                "impressions": int(float(raw.get("impressions") or raw.get("Impr.") or 0)),
+                "clicks": int(float(raw.get("clicks") or raw.get("Clicks") or 0)),
+                "click_conversions": int(float(raw.get("click_conversions") or raw.get("7d_click_purchases") or raw.get("Conversions") or 0)),
+                "view_conversions": int(float(raw.get("view_conversions") or raw.get("1d_view_purchases") or 0)),
+                "claimed_revenue_minor": int(round(rev_float * 100)),
+            }
+        )
+    return rows
+
+
+class LoopbackAdPlatformAdapter:
+    """Deterministic local ad-platform adapter for offline L1/L2 testing and dry-run staging."""
+
+    def __init__(self, *, simulate_timeout_once: bool = False, inject_status_drift: bool = False) -> None:
+        self._by_remote_id: Dict[str, Dict[str, Any]] = {}
+        self._claim_to_remote: Dict[str, str] = {}
+        self.simulate_timeout_once = simulate_timeout_once
+        self.inject_status_drift = inject_status_drift
+
+    def create_paused_adset(self, *, claim_key: str, spec: Mapping[str, Any]) -> Dict[str, Any]:
+        remote_id = "rem_%s_%d" % (spec["channel"], len(self._by_remote_id) + 1)
+        stored = {
+            "remote_id": remote_id,
+            "claim_key": claim_key,
+            "channel": spec["channel"],
+            "campaign_name": spec["campaign_name"],
+            "arm_id": spec["arm_id"],
+            "status": "ACTIVE" if self.inject_status_drift else "PAUSED",
+            "daily_budget_minor": int(spec["daily_budget_minor"]),
+            "currency": spec["currency"],
+            "destination_url": spec["destination_url"],
+            "excluded_customers_sha256": spec["excluded_customers_sha256"],
+        }
+        self._by_remote_id[remote_id] = stored
+        self._claim_to_remote[claim_key] = remote_id
+        if self.simulate_timeout_once:
+            self.simulate_timeout_once = False
+            raise AdChannelTransportError("simulated HTTP 504 gateway timeout after remote adset creation")
+        return dict(stored)
+
+    def readback_adset(self, remote_id: str) -> Dict[str, Any]:
+        if remote_id not in self._by_remote_id:
+            raise KeyError("remote adset %s not found" % remote_id)
+        return dict(self._by_remote_id[remote_id])
+
+    def find_by_claim_key(self, claim_key: str) -> Optional[Dict[str, Any]]:
+        rem = self._claim_to_remote.get(claim_key)
+        return dict(self._by_remote_id[rem]) if rem else None
+
+    def update_budget(self, remote_id: str, new_daily_budget_minor: int) -> Dict[str, Any]:
+        rec = self._by_remote_id[remote_id]
+        rec["daily_budget_minor"] = int(new_daily_budget_minor)
+        return dict(rec)
+
+    def pause_adset(self, remote_id: str, *, reason: str = "") -> Dict[str, Any]:
+        rec = self._by_remote_id[remote_id]
+        rec["status"] = "PAUSED"
+        rec["pause_reason"] = reason
+        return dict(rec)
+
+
+def export_offline_execution_pack(
+    store: PaceStore,
+    *,
+    plan_id: str,
+    negative_keywords: Optional[Sequence[str]] = None,
+) -> Dict[str, Any]:
+    """Export zero-API media-buyer execution bundle for Meta Ads Manager, Google Ads Editor & TikTok."""
+    plan = store.load_artifact("plans", plan_id)
+    if plan.get("status") != "READY":
+        raise PermissionError("cannot export offline execution pack for non-READY plan %s" % plan_id)
+
+    pack_id = make_id("pck")
+    rows = []
+    for arm in plan["arms"]:
+        rows.append(
+            {
+                "channel": plan["channel"],
+                "campaign_name": plan["campaign_name"],
+                "adset_name": "%s__%s__%s" % (arm["pain_node_id"], arm["proof_mechanism"], arm["creative_format"]),
+                "initial_status": "PAUSED",
+                "daily_budget_minor": arm["daily_budget_minor"],
+                "stop_loss_minor": arm["stop_loss_minor"],
+                "currency": plan["currency"],
+                "headline": arm["hook_headline"],
+                "first_3s_script": arm["first_3s_script"],
+                "primary_text": arm["primary_copy"],
+                "destination_url": arm["tagged_url"],
+                "utm_content": arm["utm_content"],
+                "sku_id": arm["sku_id"],
+            }
+        )
+
+    pack = {
+        "schema": SCHEMA_OFFLINE_PACK,
+        "pack_id": pack_id,
+        "plan_id": plan_id,
+        "plan_sha256": plan["plan_sha256"],
+        "channel": plan["channel"],
+        "currency": plan["currency"],
+        "google_brand_negative_keywords": list(negative_keywords or []),
+        "rows": rows,
+        "created_at": utc_now_iso(),
+    }
+    store.save_artifact("exports", pack_id, pack)
+    store.append_event("offline_pack.exported", {"pack_id": pack_id, "plan_id": plan_id, "row_count": len(rows)})
+    return pack

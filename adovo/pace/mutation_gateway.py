@@ -1,0 +1,324 @@
+"""AdMutationGateway (adovo.mutation-receipt/1): idempotent Paused-first staging, learning lock & circuit breaker."""
+from __future__ import annotations
+
+import json
+from typing import Any, Dict, List, Mapping, Optional
+
+from ..schemas import (
+    FAMILY_SCHEMA_PROBLEM_RESOLUTION,
+    SCHEMA_MUTATION_RECEIPT,
+    canonical_sha256,
+    make_id,
+    require_minor_int,
+    utc_now_iso,
+)
+from ..store import PaceStore
+from ..verdicts import is_passing
+from .mandate import require_active_signed_mandate
+
+
+class AdChannelTransportError(RuntimeError):
+    """Raised when an external ad platform API times out or returns a transient 5xx."""
+
+
+def _compute_claim_key(workspace_root: str, channel: str, plan_sha256: str, arm_id: str) -> str:
+    return canonical_sha256(
+        {"workspace": workspace_root, "channel": channel, "plan_sha256": plan_sha256, "arm_id": arm_id}
+    )
+
+
+def stage_experiment_paused(
+    store: PaceStore,
+    *,
+    plan_id: str,
+    match_id: str,
+    adapter: Any,
+    mandate_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Idempotently push verified experiment arms as PAUSED drafts and verify independent readback."""
+    mandate = require_active_signed_mandate(store, mandate_id)
+    plan = store.load_artifact("plans", plan_id)
+    match = store.load_artifact("matches", match_id)
+
+    if plan.get("status") != "READY" or not is_passing(str(plan.get("verdict"))):
+        raise PermissionError("ExperimentPlan %s is not READY (%s)" % (plan_id, plan.get("verdict")))
+    if match.get("plan_sha256") != plan.get("plan_sha256"):
+        raise PermissionError("MessageMatch %s does not match current plan_sha256" % match_id)
+    if not is_passing(str(match.get("verdict"))):
+        raise PermissionError("MessageMatch verdict is %s; staging refused" % match.get("verdict"))
+    if not mandate.get("exclude_existing_customers_sha256"):
+        raise PermissionError("Mandate lacks exclude_existing_customers_sha256; prospecting without buyer exclusion refused")
+
+    receipts: List[Dict[str, Any]] = []
+    for arm in plan["arms"]:
+        claim_key = _compute_claim_key(str(store.root), plan["channel"], plan["plan_sha256"], arm["arm_id"])
+        with store._connect() as conn:
+            existing = conn.execute("SELECT * FROM mutation_claims WHERE claim_key = ?", (claim_key,)).fetchone()
+
+        if existing is not None:
+            existing_state = str(existing["state"])
+            if existing_state == "indeterminate":
+                raise RuntimeError(
+                    "arm %s has an indeterminate in-flight mutation (%s); run recover_indeterminate before retrying"
+                    % (arm["arm_id"], existing["mutation_id"])
+                )
+            receipts.append(json.loads(str(existing["payload_json"])))
+            continue
+
+        mutation_id = make_id("mut")
+        now = utc_now_iso()
+        desired_spec = {
+            "channel": plan["channel"],
+            "campaign_name": plan["campaign_name"],
+            "arm_id": arm["arm_id"],
+            "status": "PAUSED",
+            "daily_budget_minor": arm["daily_budget_minor"],
+            "currency": plan["currency"],
+            "destination_url": arm["tagged_url"],
+            "excluded_customers_sha256": mandate["exclude_existing_customers_sha256"],
+            "hook_headline": arm["hook_headline"],
+            "primary_copy": arm["primary_copy"],
+        }
+        in_flight_doc = {
+            "schema": SCHEMA_MUTATION_RECEIPT,
+            "mutation_id": mutation_id,
+            "claim_key": claim_key,
+            "plan_id": plan_id,
+            "plan_sha256": plan["plan_sha256"],
+            "arm_id": arm["arm_id"],
+            "channel": plan["channel"],
+            "state": "in_flight",
+            "desired_spec": desired_spec,
+            "created_at": now,
+            "updated_at": now,
+        }
+        with store._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO mutation_claims(
+                    claim_key, mutation_id, plan_id, plan_sha256, arm_id, channel,
+                    state, remote_id, daily_budget_minor, currency, payload_json, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    claim_key,
+                    mutation_id,
+                    plan_id,
+                    plan["plan_sha256"],
+                    arm["arm_id"],
+                    plan["channel"],
+                    "in_flight",
+                    None,
+                    arm["daily_budget_minor"],
+                    plan["currency"],
+                    json.dumps(in_flight_doc, sort_keys=True),
+                    now,
+                    now,
+                ),
+            )
+
+        try:
+            created = adapter.create_paused_adset(claim_key=claim_key, spec=desired_spec)
+            remote_id = str(created["remote_id"])
+            readback = adapter.readback_adset(remote_id)
+        except AdChannelTransportError as exc:
+            in_flight_doc["state"] = "indeterminate"
+            in_flight_doc["error"] = str(exc)
+            in_flight_doc["updated_at"] = utc_now_iso()
+            _persist_claim_update(store, claim_key, "indeterminate", None, in_flight_doc)
+            store.append_event("mutation.indeterminate", {"mutation_id": mutation_id, "arm_id": arm["arm_id"], "error": str(exc)})
+            receipts.append(in_flight_doc)
+            continue
+
+        drift = _verify_readback(desired_spec, readback)
+        final_state = "readback_verified" if not drift else "failed"
+        in_flight_doc["state"] = final_state
+        in_flight_doc["remote_id"] = remote_id
+        in_flight_doc["readback"] = readback
+        in_flight_doc["readback_drift"] = drift
+        in_flight_doc["updated_at"] = utc_now_iso()
+        _persist_claim_update(store, claim_key, final_state, remote_id, in_flight_doc)
+        store.save_artifact("mutations", mutation_id, in_flight_doc)
+        store.append_event(
+            "mutation.%s" % final_state,
+            {"mutation_id": mutation_id, "remote_id": remote_id, "arm_id": arm["arm_id"], "drift": drift},
+        )
+        receipts.append(in_flight_doc)
+
+    store.update_state(lifecycle="awaiting_stage_signoff")
+    return {"plan_id": plan_id, "receipts": receipts}
+
+
+def _verify_readback(desired: Mapping[str, Any], actual: Mapping[str, Any]) -> List[str]:
+    drift: List[str] = []
+    if str(actual.get("status") or "") != "PAUSED":
+        drift.append("remote status is %r instead of PAUSED" % actual.get("status"))
+    if int(actual.get("daily_budget_minor") or -1) != int(desired["daily_budget_minor"]):
+        drift.append("daily_budget_minor drift: desired %s vs remote %s" % (desired["daily_budget_minor"], actual.get("daily_budget_minor")))
+    if str(actual.get("destination_url") or "") != str(desired["destination_url"]):
+        drift.append("destination_url drift")
+    if str(actual.get("excluded_customers_sha256") or "") != str(desired["excluded_customers_sha256"]):
+        drift.append("excluded_customers_sha256 missing or mismatched on remote ad set")
+    return drift
+
+
+def _persist_claim_update(
+    store: PaceStore,
+    claim_key: str,
+    state: str,
+    remote_id: Optional[str],
+    doc: Dict[str, Any],
+) -> None:
+    with store._connect() as conn:
+        conn.execute(
+            """
+            UPDATE mutation_claims
+               SET state = ?, remote_id = ?, daily_budget_minor = ?, payload_json = ?, updated_at = ?
+             WHERE claim_key = ?
+            """,
+            (
+                state,
+                remote_id,
+                int(doc["desired_spec"]["daily_budget_minor"]),
+                json.dumps(doc, sort_keys=True),
+                doc["updated_at"],
+                claim_key,
+            ),
+        )
+
+
+def recover_indeterminate_mutation(store: PaceStore, claim_key: str, adapter: Any) -> Dict[str, Any]:
+    """Resolve an indeterminate timeout via remote claim_key lookup without creating duplicate ad sets."""
+    with store._connect() as conn:
+        row = conn.execute("SELECT * FROM mutation_claims WHERE claim_key = ?", (claim_key,)).fetchone()
+    if row is None:
+        raise KeyError("unknown claim_key %s" % claim_key)
+    doc = json.loads(str(row["payload_json"]))
+    if doc["state"] != "indeterminate":
+        return doc
+
+    found = adapter.find_by_claim_key(claim_key)
+    if found is None:
+        doc["state"] = "failed"
+        doc["resolution"] = "confirmed_absent_on_remote"
+        doc["updated_at"] = utc_now_iso()
+        _persist_claim_update(store, claim_key, "failed", None, doc)
+    else:
+        remote_id = str(found["remote_id"])
+        drift = _verify_readback(doc["desired_spec"], found)
+        new_state = "readback_verified" if not drift else "failed"
+        doc["state"] = new_state
+        doc["remote_id"] = remote_id
+        doc["readback"] = found
+        doc["readback_drift"] = drift
+        doc["updated_at"] = utc_now_iso()
+        _persist_claim_update(store, claim_key, new_state, remote_id, doc)
+    store.save_artifact("mutations", doc["mutation_id"], doc)
+    store.append_event("mutation.recovered", {"mutation_id": doc["mutation_id"], "state": doc["state"]})
+    return doc
+
+
+def adjust_budget_with_learning_lock(
+    store: PaceStore,
+    *,
+    claim_key: str,
+    new_daily_budget_minor: int,
+    in_learning_phase: bool,
+    adapter: Any,
+    mandate_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Adjust ad set budget while enforcing Mandate cap and learning-phase max_scale_step_pct."""
+    mandate = require_active_signed_mandate(store, mandate_id)
+    new_budget = require_minor_int(new_daily_budget_minor, "new_daily_budget_minor")
+    with store._connect() as conn:
+        row = conn.execute("SELECT * FROM mutation_claims WHERE claim_key = ?", (claim_key,)).fetchone()
+    if row is None:
+        raise KeyError("unknown claim_key %s" % claim_key)
+    doc = json.loads(str(row["payload_json"]))
+    current_budget = int(doc["desired_spec"]["daily_budget_minor"])
+    max_step_pct = int(mandate["budget_guards"]["max_scale_step_pct"])
+
+    if new_budget > int(mandate["budget_guards"]["daily_account_cap_minor"]):
+        raise PermissionError("new budget exceeds Mandate daily_account_cap_minor")
+
+    if new_budget > current_budget:
+        pct_jump = ((new_budget - current_budget) * 100.0) / float(current_budget)
+        if in_learning_phase or pct_jump > max_step_pct:
+            raise PermissionError(
+                "learning-phase lock refused %.1f%% budget jump (in_learning=%s, max_scale_step_pct=%d%%)"
+                % (pct_jump, in_learning_phase, max_step_pct)
+            )
+
+    remote_id = str(doc["remote_id"])
+    updated_remote = adapter.update_budget(remote_id, new_budget)
+    doc["desired_spec"]["daily_budget_minor"] = new_budget
+    doc["readback"] = updated_remote
+    doc["state"] = "live_learning" if in_learning_phase else "live_active"
+    doc["updated_at"] = utc_now_iso()
+    _persist_claim_update(store, claim_key, doc["state"], remote_id, doc)
+    store.save_artifact("mutations", doc["mutation_id"], doc)
+    store.append_event("mutation.budget_adjusted", {"mutation_id": doc["mutation_id"], "new_daily_budget_minor": new_budget})
+    return doc
+
+
+def run_circuit_breaker_tick(
+    store: PaceStore,
+    *,
+    live_telemetry: Mapping[str, Mapping[str, Any]],
+    adapter: Any,
+    mandate_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Pause live ad sets immediately on SKU stockout, HTTP failure, CAPI outage, or stop-loss breach."""
+    mandate = require_active_signed_mandate(store, mandate_id)
+    arm_stop_cap = int(mandate["budget_guards"]["arm_stop_loss_minor"])
+    paused_actions: List[Dict[str, Any]] = []
+
+    with store._connect() as conn:
+        rows = conn.execute("SELECT * FROM mutation_claims WHERE remote_id IS NOT NULL").fetchall()
+
+    for row in rows:
+        doc = json.loads(str(row["payload_json"]))
+        arm_id = doc["arm_id"]
+        if arm_id not in live_telemetry or doc["state"] in ("paused_by_guard", "failed", "completed"):
+            continue
+        obs = live_telemetry[arm_id]
+        spend_minor = int(obs.get("spend_minor") or 0)
+        verified_orders = int(obs.get("verified_orders") or 0)
+        in_stock = bool(obs.get("sku_in_stock", True))
+        http_status = int(obs.get("landing_http_status") or 200)
+        capi_healthy = bool(obs.get("capi_signal_healthy", True))
+
+        reasons: List[str] = []
+        if not in_stock:
+            reasons.append("storefront_sku_out_of_stock")
+        if http_status >= 400:
+            reasons.append("landing_page_http_%d" % http_status)
+        if not capi_healthy:
+            reasons.append("capi_conversion_stream_broken")
+        if spend_minor >= arm_stop_cap and verified_orders == 0:
+            reasons.append("stop_loss_exceeded_zero_verified_orders")
+
+        if reasons:
+            remote_id = str(doc["remote_id"])
+            readback = adapter.pause_adset(remote_id, reason=",".join(reasons))
+            doc["state"] = "paused_by_guard"
+            doc["guard_reasons"] = reasons
+            doc["readback"] = readback
+            doc["updated_at"] = utc_now_iso()
+            _persist_claim_update(store, str(row["claim_key"]), "paused_by_guard", remote_id, doc)
+            store.save_artifact("mutations", doc["mutation_id"], doc)
+            resolution = {
+                "schema": FAMILY_SCHEMA_PROBLEM_RESOLUTION,
+                "mutation_id": doc["mutation_id"],
+                "arm_id": arm_id,
+                "remote_id": remote_id,
+                "reasons": reasons,
+                "action_taken": "PAUSED_REMOTE_ADSET",
+                "timestamp": doc["updated_at"],
+            }
+            paused_actions.append(resolution)
+            store.append_event("mutation.paused_by_guard", resolution)
+
+    if paused_actions:
+        store.update_state(lifecycle="guard_paused")
+    return {"checked": len(rows), "paused_count": len(paused_actions), "resolutions": paused_actions}

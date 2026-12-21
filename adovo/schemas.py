@@ -1,0 +1,90 @@
+"""Schema URI constants, money integer invariants, and canonical hashing."""
+from __future__ import annotations
+
+import hashlib
+import json
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Dict, Sequence
+
+# Product-local schema URIs (must match ovo-lab/contracts/family-schemas.json 1:1)
+SCHEMA_MANDATE = "adovo.mandate/1"
+SCHEMA_MANDATE_TOKEN = "adovo.mandate-token/1"
+SCHEMA_SIGNAL_AUDIT = "adovo.signal-audit/1"
+SCHEMA_ANGLE_PROJECTION = "adovo.angle-projection/1"
+SCHEMA_EXPERIMENT_PLAN = "adovo.experiment-plan/1"
+SCHEMA_MESSAGE_MATCH = "adovo.message-match/1"
+SCHEMA_MUTATION_RECEIPT = "adovo.mutation-receipt/1"
+SCHEMA_OFFLINE_PACK = "adovo.offline-pack/1"
+SCHEMA_STOREFRONT_ORDER = "adovo.storefront-order/1"
+SCHEMA_ATTRIBUTION_LEDGER = "adovo.attribution-ledger/1"
+SCHEMA_MEDIA_SPEND = "adovo.media-spend/1"
+SCHEMA_DIAGNOSTIC_FEEDBACK = "adovo.diagnostic-feedback/1"
+SCHEMA_WORKSPACE_STATUS = "adovo.workspace-status/1"
+
+# Family-level schema URIs emitted by family_bridge
+FAMILY_SCHEMA_TASK_STATE = "ovo.task-state/1"
+FAMILY_SCHEMA_TASK_RESULT = "ovo.task-result/1"
+FAMILY_SCHEMA_EXECUTION_USAGE = "ovo.execution-usage/1"
+FAMILY_SCHEMA_PROBLEM_RESOLUTION = "ovo.problem-resolution/1"
+FAMILY_SCHEMA_CAPABILITY_USAGE = "ovo.capability-usage/1"
+
+SUPPORTED_CHANNELS = ("meta", "google", "tiktok")
+SUPPORTED_STOREFRONTS = ("shopify", "shopline", "shoplazza", "woocommerce", "custom")
+SUPPORTED_CURRENCIES = ("USD", "EUR", "GBP", "CAD", "AUD", "JPY", "HKD", "CNY", "SGD")
+
+ADOVO_TO_CANONICAL_LIFECYCLE: Dict[str, str] = {
+    "draft": "created",
+    "awaiting_mandate": "awaiting_authorization",
+    "audited": "ready",
+    "experimenting": "running",
+    "match_blocked": "needs_input",
+    "awaiting_stage_signoff": "needs_review",
+    "guard_paused": "paused",
+    "maturing": "partial",
+    "reconciled": "delivered",
+    "aborted": "cancelled",
+    "faulted": "failed",
+}
+
+
+def utc_now_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def make_id(prefix: str) -> str:
+    return "%s_%s" % (prefix, uuid.uuid4().hex[:12])
+
+
+def canonical_json_bytes(payload: Any) -> bytes:
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+
+def canonical_sha256(payload: Any) -> str:
+    return hashlib.sha256(canonical_json_bytes(payload)).hexdigest()
+
+
+def require_minor_int(value: Any, field_name: str, *, allow_negative: bool = False) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError("%s must be an integer in minor currency units (got %r)" % (field_name, value))
+    if not allow_negative and value < 0:
+        raise ValueError("%s cannot be negative (got %d)" % (field_name, value))
+    return value
+
+
+def require_currency(code: Any) -> str:
+    if not isinstance(code, str) or not code.strip():
+        raise ValueError("currency must be a non-empty ISO currency code")
+    normalized = code.strip().upper()
+    if normalized not in SUPPORTED_CURRENCIES:
+        raise ValueError("unsupported currency %r (allowed: %s)" % (normalized, ", ".join(SUPPORTED_CURRENCIES)))
+    return normalized
+
+
+def assert_same_currency(currencies: Sequence[str], context: str = "ledger") -> str:
+    unique = sorted({require_currency(c) for c in currencies if c})
+    if not unique:
+        raise ValueError("%s has no currency declared" % context)
+    if len(unique) > 1:
+        raise ValueError("cross-currency aggregation refused in %s: %s" % (context, ", ".join(unique)))
+    return unique[0]

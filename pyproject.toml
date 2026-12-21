@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "adovo"
+version = "0.1.0"
+description = "Adovo: Paid acquisition, storefront message-match gating, controlled ad staging, and net-revenue POAS/NC-CAC verification for cross-border brands."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Roy.Tong" }]
+keywords = ["paid-acquisition", "attribution", "cross-border", "shopify", "dtc", "poas", "ai-agent", "mcp"]
+dependencies = []
+
+[project.urls]
+Homepage = "https://roy-tong.github.io/ovo/"
+Repository = "https://github.com/roy-tong/Adovo"
+Issues = "https://github.com/roy-tong/Adovo/issues"
+
+[project.optional-dependencies]
+family = ["ovo-lab>=1.4.0"]
+
+[project.scripts]
+adovo = "adovo.cli:main"
+adovo-mcp = "adovo.mcp:main"
+
+[tool.setuptools]
+packages = ["adovo", "adovo.pace", "adovo.adapters", "adovo._skills"]
+
+[tool.setuptools.package-dir]
+adovo = "adovo"
+"adovo._skills" = "skills/adovo"
+
+[tool.setuptools.package-data]
+"adovo._skills" = ["*.md"]
