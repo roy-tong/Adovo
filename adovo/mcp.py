@@ -360,7 +360,7 @@ def handle_jsonrpc_message(req: Dict[str, Any], *, profile: Optional[str] = None
             "result": {
                 "protocolVersion": "2024-11-05",
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "adovo-mcp", "version": __version__},
+                "serverInfo": dict(name="adovo-mcp", version=__version__),
             },
         }
     if method == "tools/list":
