@@ -14,6 +14,7 @@ from ..schemas import (
 )
 from ..store import PaceStore
 from ..verdicts import aggregate_checks
+from .rbac_approval import require_role_approval
 
 
 def export_folovo_lander_briefs(
@@ -21,8 +22,18 @@ def export_folovo_lander_briefs(
     *,
     feedback_id: str,
     storefront_domain: str,
+    approval_id: Optional[str] = None,
+    require_approval: bool = False,
 ) -> Dict[str, Any]:
     """Emit adovo.lander-brief/1 for Folovo to compile PDP hero rewrites, advertorials, and SEO/GEO comparison pages."""
+    verified_approval = None
+    if require_approval or (approval_id is not None and str(approval_id).strip()):
+        verified_approval = require_role_approval(
+            store,
+            approval_id=str(approval_id or ""),
+            expected_action="approve_pdp_brief",
+            expected_target_ids=(feedback_id, storefront_domain),
+        )
     feedback = store.load_artifact("exports", feedback_id)
     briefs: List[Dict[str, Any]] = []
     for sig in feedback.get("signals") or []:
@@ -58,6 +69,8 @@ def export_folovo_lander_briefs(
         "feedback_id": feedback_id,
         "storefront_domain": storefront_domain,
         "briefs": briefs,
+        "approval_status": "APPROVED" if verified_approval else "UNAPPROVED_DRAFT",
+        "approval_id": verified_approval["approval_id"] if verified_approval else None,
         "created_at": utc_now_iso(),
     }
     store.save_artifact("exports", brief_id, doc)

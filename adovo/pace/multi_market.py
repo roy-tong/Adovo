@@ -5,7 +5,7 @@ in their own currencies; consolidated reporting requires an explicit locked FX t
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Mapping, Sequence
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from ..schemas import (
     SCHEMA_FX_CONSOLIDATION,
@@ -16,6 +16,7 @@ from ..schemas import (
     utc_now_iso,
 )
 from ..store import PaceStore
+from .rbac_approval import require_role_approval
 
 
 def consolidate_multi_market_storefronts(
@@ -25,8 +26,17 @@ def consolidate_multi_market_storefronts(
     fx_rates_to_reporting: Mapping[str, float],
     fx_effective_date: str,
     markets: Sequence[Mapping[str, Any]],
+    approval_id: Optional[str] = None,
+    require_approval: bool = False,
 ) -> Dict[str, Any]:
     """Consolidate US/EU/UK/CA/AU independent storefronts under an explicit locked FX table."""
+    verified_approval = None
+    if require_approval or (approval_id is not None and str(approval_id).strip()):
+        verified_approval = require_role_approval(
+            store,
+            approval_id=str(approval_id or ""),
+            expected_action="approve_fx_table",
+        )
     rep_curr = require_currency(reporting_currency)
     normalized_fx: Dict[str, float] = {rep_curr: 1.0}
     for k, v in fx_rates_to_reporting.items():
@@ -105,6 +115,8 @@ def consolidate_multi_market_storefronts(
             "consolidated_poas": round(tot_profit / float(tot_spend), 3) if tot_spend > 0 else None,
             "consolidated_mer": round(tot_net_rev / float(tot_spend), 3) if tot_spend > 0 else None,
         },
+        "approval_status": "APPROVED" if verified_approval else "UNAPPROVED_DRAFT",
+        "approval_id": verified_approval["approval_id"] if verified_approval else None,
         "created_at": utc_now_iso(),
     }
     store.save_artifact("exports", consolidation_id, doc)

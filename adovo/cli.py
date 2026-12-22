@@ -32,7 +32,7 @@ from .pace.family_bridge import (
 )
 from .pace.fatigue_and_survey import evaluate_creative_fatigue_and_survey, export_vidovo_multi_aspect_brief
 from .pace.geo_lift import evaluate_geo_holdout_incrementality
-from .pace.mandate import CONFIRMATION_PHRASE, create_draft_mandate, issue_signoff_token, sign_mandate_cli_only
+from .pace.mandate import create_draft_mandate, issue_signoff_token, sign_mandate_cli_only
 from .pace.matrix_sync import (
     evaluate_ovo_internal_margin_guard,
     export_folovo_lander_briefs,
@@ -42,7 +42,6 @@ from .pace.message_match import check_experiment_message_match
 from .pace.multi_market import consolidate_multi_market_storefronts
 from .pace.mutation_gateway import (
     activate_staged_adset,
-    adjust_budget_with_learning_lock,
     run_circuit_breaker_tick,
     stage_experiment_paused,
 )
@@ -50,6 +49,7 @@ from .pace.proof_exporter import export_family_proof_bundle
 from .pace.rbac_approval import record_role_approval
 from .pace.signal_audit import run_signal_audit
 from .report_html import render_executive_html_report
+from .schemas import SUPPORTED_CHANNELS
 from .store import PaceStore
 
 
@@ -145,19 +145,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_stage = sub.add_parser("stage", help="Idempotently stage verified arms as PAUSED with readback verification")
     p_stage.add_argument("--plan-id", required=True)
     p_stage.add_argument("--match-id", required=True)
-    p_stage.add_argument("--adapter", choices=("loopback", "meta", "google", "tiktok"), default="loopback")
+    p_stage.add_argument("--adapter", choices=("loopback", *SUPPORTED_CHANNELS), default="loopback")
     p_stage.add_argument("--account-id", default="")
 
     p_act = sub.add_parser("activate", help="Activate a PAUSED staged ad set with verified RBAC approval_id")
     p_act.add_argument("--claim-key", required=True)
     p_act.add_argument("--approval-id", required=True)
-    p_act.add_argument("--adapter", choices=("loopback", "meta", "google", "tiktok"), default="loopback")
+    p_act.add_argument("--adapter", choices=("loopback", *SUPPORTED_CHANNELS), default="loopback")
     p_act.add_argument("--account-id", default="")
 
     p_guard = sub.add_parser("guard", help="Run circuit-breaker tick against live spend, live storefront probe & alerts")
     p_guard.add_argument("--telemetry", default="")
     p_guard.add_argument("--probe-live", action="store_true", help="Probe staged destination URLs live for stockout/HTTP errors")
-    p_guard.add_argument("--adapter", choices=("loopback", "meta", "google", "tiktok"), default="loopback")
+    p_guard.add_argument("--adapter", choices=("loopback", *SUPPORTED_CHANNELS), default="loopback")
     p_guard.add_argument("--account-id", default="")
     p_guard.add_argument("--notify", choices=("none", "outbox", "feishu", "slack"), default="none")
     p_guard.add_argument("--webhook-url", default="")
@@ -184,7 +184,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_off = sub.add_parser("export-offline", help="Export offline media-buyer upload pack (JSON or platform CSV)")
     p_off.add_argument("--plan-id", required=True)
     p_off.add_argument("--format", choices=("json", "csv"), default="json")
-    p_off.add_argument("--platform", choices=("generic", "auto", "meta", "google", "tiktok"), default="generic")
+    p_off.add_argument("--platform", choices=("generic", "auto", *SUPPORTED_CHANNELS), default="generic")
 
     p_vid = sub.add_parser("export-vidovo", help="Export adovo.video-brief/1 multi-aspect cut brief for Vidovo")
     p_vid.add_argument("--plan-id", required=True)

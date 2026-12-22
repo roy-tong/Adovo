@@ -552,4 +552,9 @@ def build_channel_adapter(
         if not adv:
             raise PermissionError("missing TikTok advertiser_id (pass --account-id or set ADOVO_TIKTOK_ADVERTISER_ID)")
         return TikTokAdsClient(advertiser_id=adv, transport=transport)
-    raise ValueError("unsupported adapter %r (allowed: loopback, meta, google, tiktok)" % adapter_name)
+    from ..schemas import SUPPORTED_CHANNELS
+
+    raise ValueError(
+        "unsupported adapter %r (allowed: %s)"
+        % (adapter_name, ", ".join(("loopback", *SUPPORTED_CHANNELS)))
+    )
