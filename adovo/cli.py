@@ -9,26 +9,43 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from . import __version__
-from .adapters.ads_channels import LoopbackAdPlatformAdapter, export_offline_execution_pack
-from .adapters.importers import render_offline_pack_csv
+from .adapters.ads_channels import export_offline_execution_pack
+from .adapters.importers import (
+    import_ad_platform_export,
+    import_gateway_settlements,
+    import_storefront_export,
+    render_offline_pack_csv,
+)
+from .adapters.live_connectors import build_channel_adapter
 from .adapters.live_probe import probe_storefront_url
+from .adapters.notifier import dispatch_guard_alert
 from .adapters.storefront_reconcile import normalize_storefront_orders
 from .demo import run_crossborder_demo
 from .pace.angle_projection import project_from_askovo_reasoning, sync_upstream_invalidation
 from .pace.attribution_ledger import reconcile_three_tier_ledger
-from .pace.cross_channel import compute_cross_channel_rebalance
+from .pace.cross_channel import apply_approved_rebalance, compute_cross_channel_rebalance
 from .pace.experiment_ir import compile_experiment_plan
 from .pace.family_bridge import (
     export_diagnostic_feedback,
     export_verovo_economics_bundle,
     project_family_task_surfaces,
 )
+from .pace.fatigue_and_survey import evaluate_creative_fatigue_and_survey, export_vidovo_multi_aspect_brief
 from .pace.geo_lift import evaluate_geo_holdout_incrementality
 from .pace.mandate import CONFIRMATION_PHRASE, create_draft_mandate, issue_signoff_token, sign_mandate_cli_only
-from .pace.matrix_sync import evaluate_ovo_internal_margin_guard
+from .pace.matrix_sync import (
+    evaluate_ovo_internal_margin_guard,
+    export_folovo_lander_briefs,
+    sync_growovo_organic_loop,
+)
 from .pace.message_match import check_experiment_message_match
 from .pace.multi_market import consolidate_multi_market_storefronts
-from .pace.mutation_gateway import run_circuit_breaker_tick, stage_experiment_paused
+from .pace.mutation_gateway import (
+    activate_staged_adset,
+    adjust_budget_with_learning_lock,
+    run_circuit_breaker_tick,
+    stage_experiment_paused,
+)
 from .pace.proof_exporter import export_family_proof_bundle
 from .pace.rbac_approval import record_role_approval
 from .pace.signal_audit import run_signal_audit
@@ -49,6 +66,8 @@ def compute_next_action(store: PaceStore) -> Dict[str, Any]:
         return {"stage": "experiment_plan", "requires_human_action": False, "next_tool": "adovo_plan_experiment", "next_command": "adovo plan --spec experiment-spec.json", "reason": "Compile a 4-axis orthogonal creative experiment matrix."}
     if ws.get("lifecycle") == "match_blocked":
         return {"stage": "message_match_remediation", "requires_human_action": True, "next_tool": "adovo_check_match", "reason": "Storefront PDP/Lander check failed or SKU is OutOfStock."}
+    if not store.list_artifacts("matches"):
+        return {"stage": "message_match", "requires_human_action": False, "next_tool": "adovo_check_match", "next_command": "adovo check-match --plan-id %s --snapshots snaps.json" % ws["latest_plan_id"], "reason": "Verify storefront PDP/Lander SKU stockout, price, and hero promise before staging."}
     if not ws.get("latest_ledger_id"):
         return {"stage": "stage_or_reconcile", "requires_human_action": False, "next_tool": "adovo_reconcile", "next_command": "adovo reconcile --input period-data.json", "reason": "Stage PAUSED drafts or reconcile storefront net-cash NC-CAC and POAS."}
     return {"stage": "family_handoff", "requires_human_action": False, "next_tool": "adovo_export_family", "next_command": "adovo export-family --ledger-id %s" % ws["latest_ledger_id"], "reason": "Export Verovo CPAO usage, Askovo/Folovo/Growovo feedback, and Proof Bundle."}
@@ -66,7 +85,7 @@ def _emit(payload: Any, as_json: bool = True) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="adovo", description="Adovo v1.0.0 PACE CLI: cross-border paid acquisition & storefront conversion verification.")
+    parser = argparse.ArgumentParser(prog="adovo", description="Adovo v%s PACE CLI: cross-border paid acquisition & storefront conversion verification." % __version__)
     parser.add_argument("--version", action="version", version="adovo %s" % __version__)
     parser.add_argument("--workspace", default="", help="Workspace directory (defaults to ADOVO_HOME or ./.adovo)")
     sub = parser.add_subparsers(dest="cmd")
@@ -82,6 +101,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_probe = sub.add_parser("probe-url", help="Live HTTP probe for storefront redirects, UTM survival, SKU stockout & price")
     p_probe.add_argument("--url", required=True)
+    p_probe.add_argument("--no-persist", action="store_true", help="Do not persist probe artifact into workspace")
+
+    p_imp = sub.add_parser("import", help="Import Meta/Google/TikTok + Storefront + Stripe/PayPal CSVs and run bleed audit")
+    p_imp.add_argument("--ad-csv", required=True)
+    p_imp.add_argument("--channel", default="meta")
+    p_imp.add_argument("--order-csv", required=True)
+    p_imp.add_argument("--storefront-platform", default="shopify")
+    p_imp.add_argument("--gateway-csv", default="")
+    p_imp.add_argument("--currency", default="USD")
+    p_imp.add_argument("--brand-terms", default="")
 
     p_rep = sub.add_parser("report", help="Render Executive HTML Profitability & Bleed Audit Report")
     p_rep.add_argument("--out", required=True)
@@ -116,13 +145,34 @@ def build_parser() -> argparse.ArgumentParser:
     p_stage = sub.add_parser("stage", help="Idempotently stage verified arms as PAUSED with readback verification")
     p_stage.add_argument("--plan-id", required=True)
     p_stage.add_argument("--match-id", required=True)
+    p_stage.add_argument("--adapter", choices=("loopback", "meta", "google", "tiktok"), default="loopback")
+    p_stage.add_argument("--account-id", default="")
 
-    sub.add_parser("guard", help="Run circuit-breaker tick against live spend & storefront stock telemetry").add_argument("--telemetry", required=True)
+    p_act = sub.add_parser("activate", help="Activate a PAUSED staged ad set with verified RBAC approval_id")
+    p_act.add_argument("--claim-key", required=True)
+    p_act.add_argument("--approval-id", required=True)
+    p_act.add_argument("--adapter", choices=("loopback", "meta", "google", "tiktok"), default="loopback")
+    p_act.add_argument("--account-id", default="")
+
+    p_guard = sub.add_parser("guard", help="Run circuit-breaker tick against live spend, live storefront probe & alerts")
+    p_guard.add_argument("--telemetry", default="")
+    p_guard.add_argument("--probe-live", action="store_true", help="Probe staged destination URLs live for stockout/HTTP errors")
+    p_guard.add_argument("--adapter", choices=("loopback", "meta", "google", "tiktok"), default="loopback")
+    p_guard.add_argument("--account-id", default="")
+    p_guard.add_argument("--notify", choices=("none", "outbox", "feishu", "slack"), default="none")
+    p_guard.add_argument("--webhook-url", default="")
+
     sub.add_parser("reconcile", help="Reconcile 3-tier attribution ledger (NC-CAC, NC-ROAS, POAS, MER)").add_argument("--input", required=True)
+    sub.add_parser("fatigue", help="Evaluate creative fatigue, dark-funnel survey calibration & rotation actions").add_argument("--input", required=True)
     sub.add_parser("rebalance", help="Compute Meta/Google/TikTok cross-channel POAS budget rebalance").add_argument("--input", required=True)
+
+    p_areb = sub.add_parser("apply-rebalance", help="Apply pending cross-channel rebalance with verified RBAC approval")
+    p_areb.add_argument("--rebalance-id", required=True)
+    p_areb.add_argument("--approval-id", required=True)
+
     sub.add_parser("multi-market", help="Consolidate multi-country storefronts under locked FX table").add_argument("--input", required=True)
     sub.add_parser("geo-lift", help="Evaluate Difference-in-Differences Geo-Holdout incrementality").add_argument("--input", required=True)
-    sub.add_parser("margin-guard", help="Check OVO internal >=70% gross margin & human-hour guard").add_argument("--input", required=True)
+    sub.add_parser("margin-guard", help="Check OVO internal >=70%% gross margin & human-hour guard").add_argument("--input", required=True)
 
     p_apr = sub.add_parser("approve", help="Record multi-role RBAC approval")
     p_apr.add_argument("--actor", required=True)
@@ -131,14 +181,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_apr.add_argument("--target", required=True)
     p_apr.add_argument("--note", default="")
 
-    p_off = sub.add_parser("export-offline", help="Export offline media-buyer upload pack (JSON or CSV)")
+    p_off = sub.add_parser("export-offline", help="Export offline media-buyer upload pack (JSON or platform CSV)")
     p_off.add_argument("--plan-id", required=True)
     p_off.add_argument("--format", choices=("json", "csv"), default="json")
+    p_off.add_argument("--platform", choices=("generic", "auto", "meta", "google", "tiktok"), default="generic")
 
-    p_fam = sub.add_parser("export-family", help="Export Verovo CPAO usage bundle and Askovo/Folovo/Growovo feedback")
+    p_vid = sub.add_parser("export-vidovo", help="Export adovo.video-brief/1 multi-aspect cut brief for Vidovo")
+    p_vid.add_argument("--plan-id", required=True)
+    p_vid.add_argument("--footage", required=True)
+    p_vid.add_argument("--aspects", default="9:16,1:1,16:9")
+
+    p_fam = sub.add_parser("export-family", help="Export Verovo CPAO, Askovo feedback, Folovo lander briefs & Growovo sync")
     p_fam.add_argument("--ledger-id", required=True)
     p_fam.add_argument("--task-id", default="task_adovo_cli")
     p_fam.add_argument("--run-id", default="run_adovo_01")
+    p_fam.add_argument("--storefront-domain", default="")
 
     p_prf = sub.add_parser("export-proof", help="Export OVO Lab ovo.proof/1 financial proof bundle")
     p_prf.add_argument("--out-dir", required=True)
@@ -169,7 +226,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0
 
     if args.cmd == "probe-url":
-        res = probe_storefront_url(args.url)
+        probe_store = None if args.no_persist else (PaceStore(args.workspace) if args.workspace else None)
+        res = probe_storefront_url(args.url, store=probe_store)
         res.pop("html_snapshot", None)
         _emit(res)
         return 0 if res["verdict"] in ("PASS", "PASS_WITH_GAP") else 1
@@ -204,14 +262,56 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.cmd == "next":
         _emit(compute_next_action(store))
         return 0
+    if args.cmd == "import":
+        ad_rows = import_ad_platform_export(
+            Path(args.ad_csv).expanduser().read_text(encoding="utf-8-sig"),
+            channel=args.channel,
+            default_currency=args.currency,
+        )
+        gw = (
+            import_gateway_settlements(Path(args.gateway_csv).expanduser().read_text(encoding="utf-8-sig"))
+            if args.gateway_csv
+            else None
+        )
+        orders = import_storefront_export(
+            Path(args.order_csv).expanduser().read_text(encoding="utf-8-sig"),
+            platform=args.storefront_platform,
+            default_currency=args.currency,
+            gateway_settlements=gw,
+        )
+        res = run_signal_audit(
+            store,
+            currency=args.currency,
+            brand_terms=[t.strip() for t in args.brand_terms.split(",") if t.strip()],
+            url_traces=[],
+            capi_events=[],
+            ad_rows=ad_rows,
+            storefront_orders=orders,
+        )
+        _emit(res)
+        return 0 if res["verdict"] in ("PASS", "PASS_WITH_GAP") else 1
     if args.cmd == "report":
         ws = store.read_state()
         mandate = store.load_artifact("mandates", ws["active_mandate_id"]) if ws.get("active_mandate_id") else {}
         audit = store.load_artifact("audits", ws["latest_audit_id"]) if ws.get("latest_audit_id") else None
         ledger = store.load_artifact("ledgers", ws["latest_ledger_id"]) if ws.get("latest_ledger_id") else None
+        exports = store.list_artifacts("exports")
+        latest_exp = lambda pfx: next((store.load_artifact("exports", e["artifact_id"]) for e in exports if e["artifact_id"].startswith(pfx)), None)
         out = Path(args.out).expanduser().resolve()
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(render_executive_html_report(brand_name=mandate.get("brand_name", "Brand"), audit=audit, ledger=ledger), encoding="utf-8")
+        out.write_text(
+            render_executive_html_report(
+                brand_name=mandate.get("brand_name", "Brand"),
+                audit=audit,
+                ledger=ledger,
+                rebalance=latest_exp("rbl_"),
+                fx_consolidation=latest_exp("fxc_"),
+                geo_lift=latest_exp("geo_"),
+                fatigue=latest_exp("ftg_"),
+                margin_guard=latest_exp("mrg_"),
+            ),
+            encoding="utf-8",
+        )
         _emit({"written": str(out)})
         return 0
     if args.cmd == "mandate":
@@ -243,18 +343,59 @@ def main(argv: Optional[List[str]] = None) -> int:
         _emit(res)
         return 0 if res["verdict"] in ("PASS", "PASS_WITH_GAP") else 1
     if args.cmd == "stage":
-        _emit(stage_experiment_paused(store, plan_id=args.plan_id, match_id=args.match_id, adapter=LoopbackAdPlatformAdapter()))
+        adapter = build_channel_adapter(args.adapter, store=store, account_id=args.account_id or None)
+        _emit(stage_experiment_paused(store, plan_id=args.plan_id, match_id=args.match_id, adapter=adapter))
+        return 0
+    if args.cmd == "activate":
+        adapter = build_channel_adapter(args.adapter, store=store, account_id=args.account_id or None)
+        _emit(activate_staged_adset(store, claim_key=args.claim_key, approval_id=args.approval_id, adapter=adapter))
         return 0
     if args.cmd == "guard":
-        _emit(run_circuit_breaker_tick(store, live_telemetry=_load_json_file(args.telemetry), adapter=LoopbackAdPlatformAdapter()))
+        adapter = build_channel_adapter(args.adapter, store=store, account_id=args.account_id or None)
+        telemetry: Dict[str, Any] = _load_json_file(args.telemetry) if args.telemetry else {}
+        if args.probe_live:
+            with store._connect() as conn:
+                rows = conn.execute("SELECT payload_json FROM mutation_claims WHERE remote_id IS NOT NULL").fetchall()
+            for r in rows:
+                doc = json.loads(str(r["payload_json"]))
+                arm_id = doc["arm_id"]
+                url = str((doc.get("desired_spec") or {}).get("destination_url") or "")
+                if url:
+                    pr = probe_storefront_url(url, store=store)
+                    facts = pr["storefront_facts"]
+                    out_of_stock = facts["in_stock"] is False or any(v is False for v in facts["sku_availability"].values())
+                    entry = dict(telemetry.get(arm_id) or {})
+                    entry["sku_in_stock"] = False if out_of_stock else entry.get("sku_in_stock", True)
+                    entry["landing_http_status"] = pr["http_status"]
+                    telemetry[arm_id] = entry
+        result = run_circuit_breaker_tick(store, live_telemetry=telemetry, adapter=adapter)
+        alerts = []
+        if args.notify != "none":
+            for res_item in result["resolutions"]:
+                alerts.append(
+                    dispatch_guard_alert(
+                        store,
+                        resolution=res_item,
+                        platform=args.notify,
+                        webhook_url=args.webhook_url or None,
+                    )
+                )
+        result["alerts"] = alerts
+        _emit(result)
         return 0
     if args.cmd == "reconcile":
         inp = _load_json_file(args.input)
         orders = normalize_storefront_orders(inp.get("storefront_orders", []), platform=inp.get("storefront_platform", "shopify"), default_currency=inp.get("currency", "USD"), gateway_settlements=inp.get("gateway_settlements"))
         _emit(reconcile_three_tier_ledger(store, plan_id=inp["plan_id"], platform_rows=inp.get("platform_rows", []), observed_sessions=inp.get("observed_sessions", []), storefront_orders=orders, as_of_date=inp.get("as_of_date")))
         return 0
+    if args.cmd == "fatigue":
+        _emit(evaluate_creative_fatigue_and_survey(store, **_load_json_file(args.input)))
+        return 0
     if args.cmd == "rebalance":
         _emit(compute_cross_channel_rebalance(store, **_load_json_file(args.input)))
+        return 0
+    if args.cmd == "apply-rebalance":
+        _emit(apply_approved_rebalance(store, rebalance_id=args.rebalance_id, approval_id=args.approval_id))
         return 0
     if args.cmd == "multi-market":
         _emit(consolidate_multi_market_storefronts(store, **_load_json_file(args.input)))
@@ -270,12 +411,21 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0
     if args.cmd == "export-offline":
         pack = export_offline_execution_pack(store, plan_id=args.plan_id)
-        _emit(render_offline_pack_csv(pack), as_json=False) if args.format == "csv" else _emit(pack)
+        _emit(render_offline_pack_csv(pack, target_platform=args.platform), as_json=False) if args.format == "csv" else _emit(pack)
+        return 0
+    if args.cmd == "export-vidovo":
+        aspects = [a.strip() for a in args.aspects.split(",") if a.strip()]
+        _emit(export_vidovo_multi_aspect_brief(store, plan_id=args.plan_id, source_footage_ref=args.footage, target_aspects=aspects))
         return 0
     if args.cmd == "export-family":
+        ws = store.read_state()
+        mandate = store.load_artifact("mandates", ws["active_mandate_id"]) if ws.get("active_mandate_id") else {}
+        domain = args.storefront_domain or str((mandate.get("storefront") or {}).get("domain") or "storefront.example.com")
         verovo = export_verovo_economics_bundle(store, ledger_id=args.ledger_id, task_id=args.task_id, run_id=args.run_id)
         feedback = export_diagnostic_feedback(store, ledger_id=args.ledger_id)
-        _emit({"verovo_bundle": verovo, "diagnostic_feedback": feedback})
+        lander = export_folovo_lander_briefs(store, feedback_id=feedback["feedback_id"], storefront_domain=domain)
+        organic = sync_growovo_organic_loop(store, inbound_organic_seeds=[], feedback_id=feedback["feedback_id"])
+        _emit({"verovo_bundle": verovo, "diagnostic_feedback": feedback, "folovo_lander_brief": lander, "growovo_organic_sync": organic})
         return 0
     if args.cmd == "export-proof":
         _emit(export_family_proof_bundle(store, out_dir=args.out_dir, contract_id=args.contract_id))

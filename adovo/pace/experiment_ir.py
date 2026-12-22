@@ -102,9 +102,13 @@ def compile_experiment_plan(
         proof = str(raw.get("proof_mechanism") or "").strip()
         fmt = str(raw.get("creative_format") or "").strip()
         if proof not in ALLOWED_PROOF_MECHANISMS:
-            raise ValueError("arm %s invalid proof_mechanism %r" % (arm_id, proof))
+            raise ValueError(
+                "arm %s invalid proof_mechanism %r (allowed: %s)" % (arm_id, proof, ", ".join(ALLOWED_PROOF_MECHANISMS))
+            )
         if fmt not in ALLOWED_FORMATS:
-            raise ValueError("arm %s invalid creative_format %r" % (arm_id, fmt))
+            raise ValueError(
+                "arm %s invalid creative_format %r (allowed: %s)" % (arm_id, fmt, ", ".join(ALLOWED_FORMATS))
+            )
 
         daily_budget = require_minor_int(int(raw.get("daily_budget_minor") or 0), "arm.daily_budget_minor")
         stop_loss = require_minor_int(int(raw.get("stop_loss_minor") or arm_stop_cap), "arm.stop_loss_minor")
@@ -113,7 +117,7 @@ def compile_experiment_plan(
         total_daily_minor += daily_budget
 
         utm_content = "adovo__%s__%s__%s" % (angle["chain_id"], pain_id, arm_id)
-        landing_url = str(raw.get("landing_url") or "").strip()
+        landing_url = str(raw.get("landing_url") or raw.get("destination_url") or "").strip()
         sep = "&" if "?" in landing_url else "?"
         tagged_url = (
             "%s%sutm_source=%s&utm_medium=paid&utm_campaign=%s&utm_content=%s"
@@ -137,10 +141,14 @@ def compile_experiment_plan(
                 "persona": str(raw.get("persona") or angle["target_persona"]).strip(),
                 "proof_mechanism": proof,
                 "creative_format": fmt,
-                "hook_headline": str(raw.get("hook_headline") or "").strip(),
+                "hook_headline": str(raw.get("hook_headline") or raw.get("headline") or "").strip(),
                 "first_3s_script": str(raw.get("first_3s_script") or "").strip(),
-                "primary_copy": str(raw.get("primary_copy") or "").strip(),
-                "offer_price_minor": int(raw["offer_price_minor"]) if raw.get("offer_price_minor") is not None else None,
+                "primary_copy": str(raw.get("primary_copy") or raw.get("primary_text") or "").strip(),
+                "offer_price_minor": (
+                    int(raw["offer_price_minor"])
+                    if raw.get("offer_price_minor") is not None
+                    else (int(raw["advertised_price_minor"]) if raw.get("advertised_price_minor") is not None else None)
+                ),
                 "sku_id": str(raw.get("sku_id") or "").strip(),
                 "landing_url": landing_url,
                 "tagged_url": tagged_url,

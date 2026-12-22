@@ -69,6 +69,16 @@ def export_family_proof_bundle(
         _bundle_file("experiment_plan", store.root / "plans" / ("%s.json" % ws["latest_plan_id"]), "experiment-plan.json")
     if ws.get("latest_ledger_id"):
         _bundle_file("attribution_ledger", store.root / "ledgers" / ("%s.json" % ws["latest_ledger_id"]), "attribution-ledger.json")
+    exports = store.list_artifacts("exports")
+    for prefix, aid, fname in (
+        ("rbl_", "rebalance_plan", "rebalance-plan.json"),
+        ("fxc_", "fx_consolidation", "multi-market-fx.json"),
+        ("geo_", "geo_lift", "geo-lift.json"),
+        ("mrg_", "margin_guard", "margin-guard.json"),
+    ):
+        found = next((e["artifact_id"] for e in exports if e["artifact_id"].startswith(prefix)), None)
+        if found:
+            _bundle_file(aid, store.root / "exports" / ("%s.json" % found), fname)
 
     now = utc_now_iso()
     trace_id = make_id("trc")

@@ -32,6 +32,25 @@ def _extract_chains(reasoning_doc: Dict[str, Any]) -> List[Dict[str, Any]]:
     return []
 
 
+def _resolve_node(chain: Dict[str, Any], key: str) -> Dict[str, Any]:
+    """Support both real Askovo v2.0 nested `chain['nodes'][key]` and flat `chain[key]`."""
+    nodes = chain.get("nodes")
+    if isinstance(nodes, dict) and isinstance(nodes.get(key), dict):
+        return nodes[key]
+    val = chain.get(key)
+    return val if isinstance(val, dict) else {}
+
+
+def _infer_evidence_grade(pain: Dict[str, Any], chain: Dict[str, Any], evidence_ids: List[str]) -> str:
+    explicit = pain.get("evidence_grade") or chain.get("evidence_grade")
+    if explicit:
+        return str(explicit)
+    if evidence_ids:
+        pain_status = str(pain.get("status") or "").lower()
+        return "E2" if pain_status == "validated" else "E1"
+    return "E0"
+
+
 def project_from_askovo_reasoning(
     store: PaceStore,
     reasoning_json_path: str | Path,
@@ -55,17 +74,24 @@ def project_from_askovo_reasoning(
         chain_status = str(chain.get("status") or "needs-validation")
         if chain_status in ("invalidated", "rejected", "hypothesis_invalidated"):
             continue
-        scene = chain.get("scene") or {}
-        user = chain.get("user") or {}
-        pain = chain.get("pain") or {}
-        need = chain.get("need") or {}
+        scene = _resolve_node(chain, "scene")
+        user = _resolve_node(chain, "user")
+        pain = _resolve_node(chain, "pain")
+        need = _resolve_node(chain, "need")
+        feature = _resolve_node(chain, "feature")
         pain_id = str(pain.get("id") or ("%s_pain" % chain_id))
-        evidence_ids = list(pain.get("evidence_ids") or chain.get("evidence_ids") or [])
-        evidence_grade = str(pain.get("evidence_grade") or chain.get("evidence_grade") or ("E2" if evidence_ids else "E0"))
+        evidence_ids = list(pain.get("evidence_ids") or need.get("evidence_ids") or chain.get("evidence_ids") or [])
+        evidence_grade = _infer_evidence_grade(pain, chain, evidence_ids)
         backed = bool(evidence_ids) and evidence_grade in EVIDENCE_READY_GRADES
         if not backed:
             warnings += 1
 
+        backed_claims = list(
+            need.get("backed_claims")
+            or chain.get("backed_claims")
+            or feature.get("acceptance_conditions")
+            or []
+        )
         angles.append(
             {
                 "angle_id": "%s__%s" % (chain_id, pain_id),
@@ -76,7 +102,7 @@ def project_from_askovo_reasoning(
                 "pain_statement": str(pain.get("statement") or pain.get("friction_cost") or ""),
                 "current_substitute": str(pain.get("current_substitute") or ""),
                 "desired_outcome": str(need.get("desired_outcome") or need.get("statement") or ""),
-                "backed_claims": list(need.get("backed_claims") or chain.get("backed_claims") or []),
+                "backed_claims": backed_claims,
                 "evidence_ids": evidence_ids,
                 "evidence_grade": evidence_grade,
                 "evidence_backed": backed,
@@ -126,7 +152,7 @@ def sync_upstream_invalidation(
     for idx, chain in enumerate(_extract_chains(doc), start=1):
         chain_id = str(chain.get("chain_id") or chain.get("id") or ("PR%02d" % idx))
         c_status = str(chain.get("status") or "needs-validation")
-        pain = chain.get("pain") or {}
+        pain = _resolve_node(chain, "pain")
         pain_id = str(pain.get("id") or ("%s_pain" % chain_id))
         p_stmt = str(pain.get("statement") or pain.get("friction_cost") or "")
         if c_status not in ("invalidated", "rejected", "hypothesis_invalidated"):

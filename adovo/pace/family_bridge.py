@@ -24,35 +24,59 @@ def export_verovo_economics_bundle(
     task_id: str,
     run_id: str,
     model_tokens: int = 0,
+    tokens_in: Optional[int] = None,
+    tokens_out: Optional[int] = None,
+    wall_seconds: float = 12.0,
     creative_renders: int = 0,
     human_review_minutes: float = 0.0,
     rework_attempts: int = 0,
+    failed_attempts: int = 0,
+    provider_ref: str = "adovo-pace",
+    capability_id: str = "paid_acquisition_reconciliation",
+    started_at: Optional[str] = None,
     mandate_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Export unpriced ovo.execution-usage/1 + currency-strict adovo.media-spend/1 for Verovo CPAO."""
+    """Export Verovo-compatible unpriced ovo.execution-usage/1 + currency-strict adovo.media-spend/1."""
     mandate = require_active_signed_mandate(store, mandate_id)
     ledger = store.load_artifact("ledgers", ledger_id)
     now = utc_now_iso()
+    t_in = int(tokens_in) if tokens_in is not None else int(model_tokens)
+    t_out = int(tokens_out) if tokens_out is not None else 0
+    retries = max(0, int(rework_attempts))
+    failures = max(0, int(failed_attempts))
 
     execution_usage = {
         "schema": FAMILY_SCHEMA_EXECUTION_USAGE,
+        "usage_id": make_id("usg"),
         "task_id": task_id,
         "run_id": run_id,
         "step_id": "adovo_experiment_cycle",
         "product": "adovo",
+        "occurred_at": now,
+        "timing": {"started_at": started_at or now, "completed_at": now},
+        "provider": {"provider_ref": provider_ref, "capability_id": capability_id},
+        "resources": {
+            "wall_seconds": round(max(0.0, float(wall_seconds)), 3),
+            "tokens_in": max(0, t_in),
+            "tokens_out": max(0, t_out),
+        },
+        "attempts": {
+            "count": 1 + retries,
+            "retries": retries,
+            "failures": failures,
+        },
+        "outcome": {
+            "status": "ok",
+            "acceptance_state": "accepted" if ledger["cohort_state"] == "MATURED" else "accepted_with_gap",
+        },
         "financialized": False,
-        "quantities": {
-            "tokens": int(model_tokens),
+        "metadata": {
+            "ledger_id": ledger_id,
+            "cohort_state": ledger["cohort_state"],
             "creative_renders": int(creative_renders),
             "human_minutes": round(float(human_review_minutes), 2),
-            "attempts": 1 + int(rework_attempts),
-            "rework_attempts": int(rework_attempts),
-        },
-        "product_acceptance": {
-            "status": "accepted" if ledger["cohort_state"] == "MATURED" else "pending",
             "note": "Product-side reconciliation state only; buyer acceptance remains Verovo-controlled.",
         },
-        "timing": {"completed_at": now},
     }
 
     media_spend = {

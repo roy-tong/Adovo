@@ -13,19 +13,22 @@ import sys
 from typing import Any, Dict, List, Optional
 
 from . import __version__
-from .adapters.ads_channels import LoopbackAdPlatformAdapter, export_offline_execution_pack
+from .adapters.ads_channels import export_offline_execution_pack
+from .adapters.live_connectors import build_channel_adapter
 from .adapters.live_probe import probe_storefront_url
+from .adapters.notifier import dispatch_guard_alert
 from .adapters.storefront_reconcile import normalize_storefront_orders
 from .cli import compute_next_action
 from .pace.angle_projection import project_from_askovo_reasoning, sync_upstream_invalidation
 from .pace.attribution_ledger import reconcile_three_tier_ledger
-from .pace.cross_channel import compute_cross_channel_rebalance
+from .pace.cross_channel import apply_approved_rebalance, compute_cross_channel_rebalance
 from .pace.experiment_ir import compile_experiment_plan
 from .pace.family_bridge import (
     export_diagnostic_feedback,
     export_verovo_economics_bundle,
     project_family_task_surfaces,
 )
+from .pace.fatigue_and_survey import evaluate_creative_fatigue_and_survey, export_vidovo_multi_aspect_brief
 from .pace.geo_lift import evaluate_geo_holdout_incrementality
 from .pace.mandate import CONFIRMATION_PHRASE, create_draft_mandate, sign_mandate_cli_only
 from .pace.matrix_sync import (
@@ -35,7 +38,7 @@ from .pace.matrix_sync import (
 )
 from .pace.message_match import check_experiment_message_match
 from .pace.multi_market import consolidate_multi_market_storefronts
-from .pace.mutation_gateway import run_circuit_breaker_tick, stage_experiment_paused
+from .pace.mutation_gateway import activate_staged_adset, run_circuit_breaker_tick, stage_experiment_paused
 from .pace.proof_exporter import export_family_proof_bundle
 from .pace.rbac_approval import record_role_approval
 from .pace.signal_audit import run_signal_audit
@@ -172,7 +175,7 @@ ALL_MCP_TOOLS: List[Dict[str, Any]] = [
             "type": "object",
             "properties": {
                 "workspace": {"type": "string"},
-                "op": {"type": "string", "enum": ["ledger", "multi_market", "geo_lift", "rebalance"], "default": "ledger"},
+                "op": {"type": "string", "enum": ["ledger", "multi_market", "geo_lift", "rebalance", "apply_rebalance", "fatigue"], "default": "ledger"},
                 "plan_id": {"type": "string"},
                 "payload": {"type": "object"},
                 "storefront_platform": {"type": "string", "default": "shopify"},
@@ -192,7 +195,7 @@ ALL_MCP_TOOLS: List[Dict[str, Any]] = [
             "type": "object",
             "properties": {
                 "workspace": {"type": "string"},
-                "op": {"type": "string", "enum": ["economics_and_feedback", "margin_guard", "proof_bundle", "matrix_briefs"], "default": "economics_and_feedback"},
+                "op": {"type": "string", "enum": ["economics_and_feedback", "margin_guard", "proof_bundle", "matrix_briefs", "vidovo_brief"], "default": "economics_and_feedback"},
                 "ledger_id": {"type": "string"},
                 "payload": {"type": "object"},
                 "task_id": {"type": "string", "default": "task_adovo_mcp"},
@@ -260,7 +263,7 @@ def dispatch_tool_call(name: str, arguments: Dict[str, Any], *, profile: Optiona
         return {"mandate": doc, "human_signoff_command": "adovo mandate token --mandate-id %s && adovo mandate sign --mandate-id %s --by \"$USER\" --token <NONCE> --confirm %s" % (doc["mandate_id"], doc["mandate_id"], CONFIRMATION_PHRASE)}
     if name == "adovo_audit_signals":
         if arguments.get("probe_url"):
-            res = probe_storefront_url(str(arguments["probe_url"]))
+            res = probe_storefront_url(str(arguments["probe_url"]), store=store)
             res.pop("html_snapshot", None)
             return res
         orders = normalize_storefront_orders(
@@ -292,7 +295,15 @@ def dispatch_tool_call(name: str, arguments: Dict[str, Any], *, profile: Optiona
     if name == "adovo_check_match":
         return check_experiment_message_match(store, plan_id=arguments["plan_id"], page_snapshots=arguments["page_snapshots"])
     if name == "adovo_stage_paused":
-        return stage_experiment_paused(store, plan_id=arguments["plan_id"], match_id=arguments["match_id"], adapter=LoopbackAdPlatformAdapter())
+        adapter = build_channel_adapter(str(arguments.get("adapter") or "loopback"), store=store)
+        if arguments.get("activate_claim_key"):
+            return activate_staged_adset(
+                store,
+                claim_key=str(arguments["activate_claim_key"]),
+                approval_id=str(arguments.get("approval_id") or ""),
+                adapter=adapter,
+            )
+        return stage_experiment_paused(store, plan_id=arguments["plan_id"], match_id=arguments["match_id"], adapter=adapter)
     if name == "adovo_reconcile":
         op = str(arguments.get("op") or "ledger")
         payload = arguments.get("payload") or {}
@@ -302,6 +313,10 @@ def dispatch_tool_call(name: str, arguments: Dict[str, Any], *, profile: Optiona
             return evaluate_geo_holdout_incrementality(store, **payload)
         if op == "rebalance":
             return compute_cross_channel_rebalance(store, **payload)
+        if op == "apply_rebalance":
+            return apply_approved_rebalance(store, **payload)
+        if op == "fatigue":
+            return evaluate_creative_fatigue_and_survey(store, **payload)
         orders = normalize_storefront_orders(
             arguments.get("storefront_orders", []),
             platform=arguments.get("storefront_platform", "shopify"),
@@ -323,6 +338,8 @@ def dispatch_tool_call(name: str, arguments: Dict[str, Any], *, profile: Optiona
             return evaluate_ovo_internal_margin_guard(store, **payload)
         if op == "proof_bundle":
             return export_family_proof_bundle(store, **payload)
+        if op == "vidovo_brief":
+            return export_vidovo_multi_aspect_brief(store, **payload)
         if op == "matrix_briefs":
             lander = export_folovo_lander_briefs(store, feedback_id=payload["feedback_id"], storefront_domain=payload["storefront_domain"])
             org = sync_growovo_organic_loop(store, inbound_organic_seeds=payload.get("inbound_organic_seeds", []), feedback_id=payload["feedback_id"])
@@ -331,7 +348,11 @@ def dispatch_tool_call(name: str, arguments: Dict[str, Any], *, profile: Optiona
         feedback = export_diagnostic_feedback(store, ledger_id=arguments["ledger_id"])
         return {"verovo_bundle": verovo, "diagnostic_feedback": feedback}
     if name == "adovo_guard_tick":
-        return run_circuit_breaker_tick(store, live_telemetry=arguments["live_telemetry"], adapter=LoopbackAdPlatformAdapter())
+        adapter = build_channel_adapter(str(arguments.get("adapter") or "loopback"), store=store)
+        res = run_circuit_breaker_tick(store, live_telemetry=arguments["live_telemetry"], adapter=adapter)
+        if arguments.get("notify_platform"):
+            res["alerts"] = [dispatch_guard_alert(store, resolution=r, platform=str(arguments["notify_platform"])) for r in res["resolutions"]]
+        return res
     if name == "adovo_sync_upstream":
         if arguments.get("role_approval"):
             return record_role_approval(store, **arguments["role_approval"])

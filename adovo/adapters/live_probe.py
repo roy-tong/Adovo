@@ -1,6 +1,7 @@
 """Live Storefront URL & Redirect Probe (adovo.live-probe/1): real HTTP hop tracking, SKU stock & price extraction."""
 from __future__ import annotations
 
+import html as html_lib
 import json
 import re
 import time
@@ -16,6 +17,8 @@ from ..verdicts import aggregate_from_items
 TRACKING_KEYS = ("utm_source", "utm_medium", "utm_campaign", "utm_content", "fbclid", "gclid", "ttclid")
 _TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.I | re.S)
 _TAG_RE = re.compile(r"<[^>]+>")
+_WOO_VAR_RE = re.compile(r'data-product_variations=(["\'])(.*?)\1', re.I | re.S)
+_SHOPLINE_VAR_RE = re.compile(r'"sku"\s*:\s*"([^"]+)"[^{}]{0,240}?"(?:available|in_stock|stock)"\s*:\s*(true|false|\d+)', re.I)
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -111,14 +114,51 @@ def _try_fetch_shopify_variants(
         return []
 
 
+def _extract_embedded_variants(html: str, platform: str) -> List[Dict[str, Any]]:
+    """Extract SKU availability & prices from WooCommerce, Shopline, or Shoplazza inline JSON blobs."""
+    variants: List[Dict[str, Any]] = []
+    if not html:
+        return variants
+    if platform == "woocommerce":
+        m = _WOO_VAR_RE.search(html)
+        if m:
+            try:
+                raw_list = json.loads(html_lib.unescape(m.group(2)))
+                for item in raw_list if isinstance(raw_list, list) else []:
+                    if not isinstance(item, dict):
+                        continue
+                    price = item.get("display_price")
+                    variants.append(
+                        {
+                            "sku": str(item.get("sku") or item.get("variation_id") or ""),
+                            "title": str(item.get("variation_description") or ""),
+                            "price_minor": int(round(float(price) * 100)) if price is not None else None,
+                            "available": bool(item.get("is_in_stock", True)),
+                            "inventory_quantity": item.get("max_qty"),
+                        }
+                    )
+            except Exception:
+                pass
+    if not variants and platform in ("shopline", "shoplazza", "custom"):
+        seen = set()
+        for sku, raw_avail in _SHOPLINE_VAR_RE.findall(html):
+            if sku in seen:
+                continue
+            seen.add(sku)
+            avail = raw_avail.lower() == "true" if raw_avail.lower() in ("true", "false") else (int(raw_avail) > 0)
+            variants.append({"sku": sku, "title": "", "price_minor": None, "available": avail, "inventory_quantity": None})
+    return variants
+
+
 def probe_storefront_url(
     url: str,
     *,
     max_hops: int = 6,
     timeout: float = 8.0,
     fetcher: Optional[Callable[[str, float], Tuple[int, Dict[str, str], str, float]]] = None,
+    store: Any = None,
 ) -> Dict[str, Any]:
-    """Trace live HTTP redirects, verify UTM/Click-ID survival, and extract storefront SKU stock/price."""
+    """Trace live HTTP redirects, verify UTM/Click-ID survival, extract SKU stock/price & optionally persist to PaceStore."""
     fn = fetcher or _default_http_fetch
     entry_url = url.strip()
     entry_params = parse_qs(urlparse(entry_url).query)
@@ -152,7 +192,11 @@ def probe_storefront_url(
     dropped_params = [k for k in present_entry_keys if k not in final_params]
     platform = _detect_storefront_platform(final_html, final_headers)
     facts = _parse_storefront_product_facts(final_html)
-    variants = _try_fetch_shopify_variants(current_url, fn, timeout) if platform == "shopify" and final_status == 200 else []
+    variants = (
+        _try_fetch_shopify_variants(current_url, fn, timeout)
+        if platform == "shopify" and final_status == 200
+        else _extract_embedded_variants(final_html, platform)
+    )
     for var in variants:
         if var["sku"] and var["available"] is not None:
             facts["sku_availability"][var["sku"]] = bool(var["available"])
@@ -202,7 +246,7 @@ def probe_storefront_url(
         )
 
     verdict = aggregate_from_items(findings)
-    return {
+    result = {
         "schema": SCHEMA_LIVE_PROBE,
         "probe_id": make_id("prb"),
         "entry_url": entry_url,
@@ -222,3 +266,18 @@ def probe_storefront_url(
         "html_snapshot": final_html[:120000],
         "probed_at": utc_now_iso(),
     }
+    if store is not None:
+        persisted = {k: v for k, v in result.items() if k != "html_snapshot"}
+        store.save_artifact("audits", result["probe_id"], persisted)
+        store.append_event(
+            "storefront.probed",
+            {
+                "probe_id": result["probe_id"],
+                "final_url": current_url,
+                "platform": platform,
+                "http_status": final_status,
+                "verdict": verdict,
+                "dropped_count": len(dropped_params),
+            },
+        )
+    return result

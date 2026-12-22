@@ -10,13 +10,20 @@ import tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, Optional
+from urllib.parse import parse_qs, urlparse
 
 from . import __version__
 from .adapters.ads_channels import LoopbackAdPlatformAdapter, export_offline_execution_pack
-from .adapters.importers import import_ad_platform_export, import_storefront_export, render_offline_pack_csv
+from .adapters.importers import (
+    import_ad_platform_export,
+    import_gateway_settlements,
+    import_storefront_export,
+    render_offline_pack_csv,
+)
 from .adapters.live_probe import probe_storefront_url
+from .adapters.notifier import dispatch_guard_alert
 from .demo import run_crossborder_demo
-from .pace.cross_channel import compute_cross_channel_rebalance
+from .pace.cross_channel import apply_approved_rebalance, compute_cross_channel_rebalance
 from .pace.fatigue_and_survey import evaluate_creative_fatigue_and_survey, export_vidovo_multi_aspect_brief
 from .pace.geo_lift import evaluate_geo_holdout_incrementality
 from .pace.matrix_sync import (
@@ -26,7 +33,7 @@ from .pace.matrix_sync import (
 )
 from .pace.message_match import check_experiment_message_match
 from .pace.multi_market import consolidate_multi_market_storefronts
-from .pace.mutation_gateway import adjust_budget_with_learning_lock, run_circuit_breaker_tick
+from .pace.mutation_gateway import activate_staged_adset, adjust_budget_with_learning_lock, run_circuit_breaker_tick
 from .pace.proof_exporter import export_family_proof_bundle
 from .pace.rbac_approval import record_role_approval
 from .pace.signal_audit import run_signal_audit
@@ -42,11 +49,11 @@ class AdovoConsoleApp:
     def __init__(self, workspace: Optional[str | Path] = None, *, preload_demo: bool = True) -> None:
         ws_path = Path(workspace).expanduser().resolve() if workspace else Path(tempfile.mkdtemp(prefix="adovo-console-"))
         self.store = PaceStore(ws_path)
-        self.adapter = LoopbackAdPlatformAdapter()
         self.demo_summary: Optional[Dict[str, Any]] = None
         if preload_demo and not self.store.read_state().get("active_mandate_id"):
             self.demo_summary = run_crossborder_demo(ws_path)
             self.store = PaceStore(ws_path)
+        self.adapter = LoopbackAdPlatformAdapter(state_file=self.store.root / "loopback_remote.json")
 
     def get_dashboard_payload(self) -> Dict[str, Any]:
         ws = self.store.read_state()
@@ -65,6 +72,8 @@ class AdovoConsoleApp:
         latest_lander = next((self.store.load_artifact("exports", e["artifact_id"]) for e in exports if e["artifact_id"].startswith("lbr_")), None)
         latest_organic = next((self.store.load_artifact("exports", e["artifact_id"]) for e in exports if e["artifact_id"].startswith("org_")), None)
         latest_vidovo = next((self.store.load_artifact("exports", e["artifact_id"]) for e in exports if e["artifact_id"].startswith("vbr_")), None)
+        latest_verovo = next((self.store.load_artifact("exports", e["artifact_id"]) for e in exports if e["artifact_id"].startswith("verovo_")), None)
+        latest_approval = next((self.store.load_artifact("exports", e["artifact_id"]) for e in exports if e["artifact_id"].startswith("apr_")), None)
         mutations = [self.store.load_artifact("mutations", m["artifact_id"]) for m in self.store.list_artifacts("mutations")]
         return {
             "version": __version__,
@@ -86,11 +95,13 @@ class AdovoConsoleApp:
             "lander_brief": latest_lander,
             "organic_sync": latest_organic,
             "vidovo_brief": latest_vidovo,
+            "verovo_bundle": latest_verovo,
+            "latest_approval": latest_approval,
         }
 
     def handle_api(self, path: str, body: Dict[str, Any]) -> Dict[str, Any]:
         if path == "/api/probe-url":
-            res = probe_storefront_url(str(body.get("url") or ""))
+            res = probe_storefront_url(str(body.get("url") or ""), store=self.store)
             res.pop("html_snapshot", None)
             return res
         if path == "/api/simulate-stockout-block":
@@ -163,19 +174,65 @@ class AdovoConsoleApp:
             )
         if path == "/api/import-audit":
             ad_rows = import_ad_platform_export(
-                str(body.get("ad_csv") or ""), channel=str(body.get("channel") or "meta"), default_currency="USD"
+                str(body.get("ad_csv") or ""), channel=str(body.get("channel") or "meta"), default_currency=str(body.get("currency") or "USD")
             )
+            gw_raw = str(body.get("gateway_csv") or "").strip()
+            gw = import_gateway_settlements(gw_raw) if gw_raw else None
             orders = import_storefront_export(
-                str(body.get("order_csv") or ""), platform=str(body.get("storefront_platform") or "shopify"), default_currency="USD"
+                str(body.get("order_csv") or ""),
+                platform=str(body.get("storefront_platform") or "shopify"),
+                default_currency=str(body.get("currency") or "USD"),
+                gateway_settlements=gw,
             )
             return run_signal_audit(
                 self.store,
-                currency="USD",
+                currency=str(body.get("currency") or "USD"),
                 brand_terms=[t.strip() for t in str(body.get("brand_terms") or "").split(",") if t.strip()],
                 url_traces=[],
                 capi_events=[],
                 ad_rows=ad_rows,
                 storefront_orders=orders,
+            )
+        if path == "/api/learning-lock-test":
+            mutations = [self.store.load_artifact("mutations", m["artifact_id"]) for m in self.store.list_artifacts("mutations")]
+            target = next((m for m in mutations if m.get("state") != "paused_by_guard"), mutations[0] if mutations else None)
+            if not target:
+                raise ValueError("no staged adset available in workspace")
+            cur = int(target["desired_spec"]["daily_budget_minor"])
+            jump_pct = float(body.get("jump_pct", 35.0))
+            in_learning = bool(body.get("in_learning_phase", False))
+            new_budget = int(round(cur * (1.0 + jump_pct / 100.0)))
+            return adjust_budget_with_learning_lock(
+                self.store,
+                claim_key=target["claim_key"],
+                new_daily_budget_minor=new_budget,
+                in_learning_phase=in_learning,
+                adapter=self.adapter,
+            )
+        if path == "/api/circuit-breaker-demo":
+            mutations = [self.store.load_artifact("mutations", m["artifact_id"]) for m in self.store.list_artifacts("mutations")]
+            target = next((m for m in mutations if m.get("state") != "paused_by_guard"), None)
+            if not target:
+                return {"checked": len(mutations), "paused_count": 0, "resolutions": [], "note": "all staged adsets are already paused_by_guard"}
+            res = run_circuit_breaker_tick(
+                self.store,
+                live_telemetry={target["arm_id"]: {"spend_minor": 19500, "verified_orders": 0, "sku_in_stock": False, "landing_http_status": 200}},
+                adapter=self.adapter,
+            )
+            res["alerts"] = [dispatch_guard_alert(self.store, resolution=r, platform="feishu") for r in res["resolutions"]]
+            return res
+        if path == "/api/apply-rebalance":
+            return apply_approved_rebalance(
+                self.store,
+                rebalance_id=str(body.get("rebalance_id") or ""),
+                approval_id=str(body.get("approval_id") or ""),
+            )
+        if path == "/api/activate-adset":
+            return activate_staged_adset(
+                self.store,
+                claim_key=str(body.get("claim_key") or ""),
+                approval_id=str(body.get("approval_id") or ""),
+                adapter=self.adapter,
             )
         if path == "/api/export-proof":
             out_dir = self.store.root / "exports" / "proof_bundle_latest"
@@ -190,16 +247,18 @@ class AdovoConsoleApp:
             audit=data.get("audit"),
             ledger=data.get("ledger"),
             rebalance=data.get("rebalance"),
+            fx_consolidation=data.get("fx_consolidation"),
             geo_lift=data.get("geo_lift"),
+            fatigue=data.get("fatigue"),
             margin_guard=data.get("margin_guard"),
         )
 
-    def render_offline_csv(self) -> str:
+    def render_offline_csv(self, platform: str = "generic") -> str:
         ws = self.store.read_state()
         if not ws.get("latest_plan_id"):
             return ""
-        pack = export_offline_execution_pack(self.store, plan_id=str(ws["latest_plan_id"]))
-        return render_offline_pack_csv(pack)
+        pack = export_offline_execution_pack(self.store, plan_id=str(ws["latest_plan_id"]), negative_keywords=["[apexrange]"])
+        return render_offline_pack_csv(pack, target_platform=platform)
 
 
 def create_server(
@@ -224,14 +283,18 @@ def create_server(
             self.wfile.write(raw)
 
         def do_GET(self) -> None:
-            if self.path in ("/", "/index.html"):
+            parsed = urlparse(self.path)
+            route = parsed.path
+            qs = parse_qs(parsed.query)
+            if route in ("/", "/index.html", "/checkup"):
                 self._send(200, "text/html; charset=utf-8", html_bytes)
-            elif self.path == "/api/dashboard":
+            elif route == "/api/dashboard":
                 self._send(200, "application/json; charset=utf-8", json.dumps(app.get_dashboard_payload(), ensure_ascii=False).encode("utf-8"))
-            elif self.path == "/report.html":
+            elif route == "/report.html":
                 self._send(200, "text/html; charset=utf-8", app.render_report_html().encode("utf-8"))
-            elif self.path == "/offline-pack.csv":
-                self._send(200, "text/csv; charset=utf-8", app.render_offline_csv().encode("utf-8"))
+            elif route == "/offline-pack.csv":
+                plat = (qs.get("platform") or ["generic"])[0]
+                self._send(200, "text/csv; charset=utf-8", app.render_offline_csv(platform=plat).encode("utf-8"))
             else:
                 self._send(404, "application/json; charset=utf-8", b'{"error":"not_found"}')
 

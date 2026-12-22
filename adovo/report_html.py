@@ -22,7 +22,9 @@ def render_executive_html_report(
     audit: Optional[Mapping[str, Any]] = None,
     ledger: Optional[Mapping[str, Any]] = None,
     rebalance: Optional[Mapping[str, Any]] = None,
+    fx_consolidation: Optional[Mapping[str, Any]] = None,
     geo_lift: Optional[Mapping[str, Any]] = None,
+    fatigue: Optional[Mapping[str, Any]] = None,
     margin_guard: Optional[Mapping[str, Any]] = None,
 ) -> str:
     """Render a zero-dependency executive HTML report summarizing bleed audit, net POAS, and next actions."""
@@ -109,6 +111,60 @@ def render_executive_html_report(
         </section>
         """ % r_rows
 
+    fx_section = ""
+    if fx_consolidation:
+        rep_curr = str(fx_consolidation.get("reporting_currency") or curr)
+        cons = fx_consolidation.get("consolidated") or {}
+        fx_rows = "".join(
+            "<tr><td><strong>%s</strong> (%s)</td><td>%s</td><td>%s</td><td>%sx</td><td>%s</td></tr>"
+            % (
+                _esc(m.get("market")),
+                _esc(m.get("native_currency")),
+                _fmt_money((m.get("native") or {}).get("ad_spend_minor"), str(m.get("native_currency") or rep_curr)),
+                _fmt_money((m.get("native") or {}).get("gross_profit_minor"), str(m.get("native_currency") or rep_curr)),
+                _esc((m.get("native") or {}).get("verified_poas")),
+                _fmt_money((m.get("reporting") or {}).get("gross_profit_minor"), rep_curr),
+            )
+            for m in fx_consolidation.get("markets") or []
+        )
+        fx_section = """
+        <section class="card">
+          <h2>多国家独立站盈利总账 (锁定汇率 %s)</h2>
+          <p class="sub">折算总净毛利：<strong>%s</strong> · 综合 POAS：<strong>%sx</strong> · 综合 MER：<strong>%sx</strong></p>
+          <table><thead><tr><th>站点 (原币)</th><th>原币花费</th><th>原币净毛利</th><th>站点 POAS</th><th>折算净毛利 (%s)</th></tr></thead>
+          <tbody>%s</tbody></table>
+        </section>
+        """ % (
+            _esc(fx_consolidation.get("fx_effective_date")),
+            _fmt_money(cons.get("total_gross_profit_minor"), rep_curr),
+            _esc(cons.get("consolidated_poas")),
+            _esc(cons.get("consolidated_mer")),
+            _esc(rep_curr),
+            fx_rows,
+        )
+
+    fatigue_section = ""
+    if fatigue:
+        f_rows = "".join(
+            "<tr><td><code>%s</code></td><td><strong>%s</strong></td><td>%s</td><td>-%s%%</td><td>+%s%%</td><td>%s</td></tr>"
+            % (
+                _esc(a.get("arm_id")),
+                _esc(a.get("state")),
+                _esc(a.get("frequency")),
+                _esc(a.get("thumbstop_drop_pct")),
+                _esc(a.get("nc_cac_rise_pct")),
+                _esc(a.get("recommended_action")),
+            )
+            for a in fatigue.get("arms") or []
+        )
+        fatigue_section = """
+        <section class="card">
+          <h2>素材疲劳监测与换代建议</h2>
+          <table><thead><tr><th>广告组</th><th>健康度</th><th>频次</th><th>3秒完播降幅</th><th>新客成本涨幅</th><th>建议动作</th></tr></thead>
+          <tbody>%s</tbody></table>
+        </section>
+        """ % f_rows
+
     margin_note = ""
     if margin_guard:
         margin_note = (
@@ -193,6 +249,8 @@ def render_executive_html_report(
   %s
   %s
   %s
+  %s
+  %s
 
   <footer>
     证据边界：本报告将平台自报、独立站行为与实收净结算三层严格分开，不将平台浏览归因或未结算订单冒充实收现金；未满退换货观察期的队列单独标记为观察中。
@@ -215,6 +273,8 @@ def render_executive_html_report(
         _esc(ls.get("blended_poas") if ls.get("blended_poas") is not None else "—"),
         "".join(pain_rows) or "<tr><td colspan='6'>暂无痛点归因明细</td></tr>",
         rebal_section,
+        fx_section,
         geo_section,
+        fatigue_section,
         margin_note,
     )

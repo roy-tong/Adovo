@@ -144,6 +144,10 @@ class MetaMarketingClient:
         self._call("POST", remote_id, {"daily_budget": int(new_daily_budget_minor)})
         return self.readback_adset(remote_id)
 
+    def activate_adset(self, remote_id: str) -> Dict[str, Any]:
+        self._call("POST", remote_id, {"status": "ACTIVE"})
+        return self.readback_adset(remote_id)
+
     def pause_adset(self, remote_id: str, *, reason: str = "") -> Dict[str, Any]:
         self._call("POST", remote_id, {"status": "PAUSED"})
         rb = self.readback_adset(remote_id)
@@ -214,12 +218,72 @@ class GoogleAdsClient:
                     "status": "PAUSED",
                     "dailyBudgetMicros": int(spec["daily_budget_minor"]) * 10000,
                     "finalUrl": spec["destination_url"],
+                    "excludedCustomersSha256": spec.get("excluded_customers_sha256", ""),
                 }
             }
         ]
         resp = self._call("POST", "campaigns:mutate", {"operations": ops})
         results = resp.get("results") or [{}]
         return {"remote_id": str(results[0].get("resourceName") or "gads_staged"), "status": "PAUSED", "raw": resp}
+
+    def readback_adset(self, remote_id: str) -> Dict[str, Any]:
+        gaql = (
+            "SELECT campaign.resource_name, campaign.name, campaign.status, "
+            "campaign_budget.amount_micros, campaign.final_url, campaign.excluded_customers_sha256 "
+            "FROM campaign WHERE campaign.resource_name = '%s'" % remote_id.replace("'", "")
+        )
+        resp = self._call("POST", "googleAds:search", {"query": gaql})
+        row = (resp.get("results") or [{}])[0]
+        camp = row.get("campaign") or row
+        budget = row.get("campaignBudget") or {}
+        micros = int(budget.get("amountMicros") or camp.get("dailyBudgetMicros") or 0)
+        return {
+            "remote_id": str(camp.get("resourceName") or remote_id),
+            "status": str(camp.get("status") or ""),
+            "daily_budget_minor": int(round(micros / 10000.0)),
+            "destination_url": str(camp.get("finalUrl") or ""),
+            "excluded_customers_sha256": str(camp.get("excludedCustomersSha256") or ""),
+        }
+
+    def find_by_claim_key(self, claim_key: str) -> Optional[Dict[str, Any]]:
+        marker = claim_key[:10]
+        gaql = (
+            "SELECT campaign.resource_name, campaign.name, campaign.status, "
+            "campaign_budget.amount_micros, campaign.final_url, campaign.excluded_customers_sha256 "
+            "FROM campaign WHERE campaign.name LIKE '%%%s%%'" % marker
+        )
+        resp = self._call("POST", "googleAds:search", {"query": gaql})
+        for row in resp.get("results") or []:
+            camp = row.get("campaign") or row
+            if marker in str(camp.get("name") or ""):
+                budget = row.get("campaignBudget") or {}
+                micros = int(budget.get("amountMicros") or camp.get("dailyBudgetMicros") or 0)
+                return {
+                    "remote_id": str(camp.get("resourceName") or ""),
+                    "status": str(camp.get("status") or ""),
+                    "daily_budget_minor": int(round(micros / 10000.0)),
+                    "destination_url": str(camp.get("finalUrl") or ""),
+                    "excluded_customers_sha256": str(camp.get("excludedCustomersSha256") or ""),
+                }
+        return None
+
+    def update_budget(self, remote_id: str, new_daily_budget_minor: int) -> Dict[str, Any]:
+        ops = [
+            {
+                "update": {"resourceName": remote_id, "dailyBudgetMicros": int(new_daily_budget_minor) * 10000},
+                "updateMask": "daily_budget_micros",
+            }
+        ]
+        self._call("POST", "campaigns:mutate", {"operations": ops})
+        return self.readback_adset(remote_id)
+
+    def activate_adset(self, remote_id: str) -> Dict[str, Any]:
+        ops = [{"update": {"resourceName": remote_id, "status": "ENABLED"}, "updateMask": "status"}]
+        self._call("POST", "campaigns:mutate", {"operations": ops})
+        rb = self.readback_adset(remote_id)
+        if rb.get("status") == "ENABLED":
+            rb["status"] = "ACTIVE"
+        return rb
 
     def pause_adset(self, remote_id: str, *, reason: str = "") -> Dict[str, Any]:
         ops = [{"update": {"resourceName": remote_id, "status": "PAUSED"}, "updateMask": "status"}]
@@ -253,6 +317,21 @@ class TikTokAdsClient:
             raise RuntimeError("TikTok API error: %s" % (parsed.get("message") or text[:200]))
         return parsed
 
+    def fetch_insights(self, *, start_date: str, end_date: str) -> List[Dict[str, Any]]:
+        q = urllib.parse.urlencode(
+            {
+                "advertiser_id": self.advertiser_id,
+                "report_type": "BASIC",
+                "data_level": "AUCTION_ADGROUP",
+                "dimensions": json.dumps(["adgroup_id"]),
+                "metrics": json.dumps(["spend", "impressions", "clicks", "conversion", "total_complete_payment_rate"]),
+                "start_date": start_date,
+                "end_date": end_date,
+            }
+        )
+        resp = self._call("GET", "report/integrated/get/?%s" % q)
+        return list((resp.get("data") or {}).get("list") or [])
+
     def create_paused_adset(self, *, claim_key: str, spec: Mapping[str, Any]) -> Dict[str, Any]:
         payload = {
             "advertiser_id": self.advertiser_id,
@@ -260,9 +339,58 @@ class TikTokAdsClient:
             "operation_status": "DISABLE",
             "budget": round(int(spec["daily_budget_minor"]) / 100.0, 2),
             "landing_page_url": spec["destination_url"],
+            "excluded_customers_sha256": spec.get("excluded_customers_sha256", ""),
         }
         resp = self._call("POST", "adgroup/create/", payload)
         return {"remote_id": str((resp.get("data") or {}).get("adgroup_id") or ""), "status": "PAUSED", "raw": resp}
+
+    def readback_adset(self, remote_id: str) -> Dict[str, Any]:
+        q = urllib.parse.urlencode(
+            {"advertiser_id": self.advertiser_id, "filtering": json.dumps({"adgroup_ids": [remote_id]})}
+        )
+        resp = self._call("GET", "adgroup/get/?%s" % q)
+        items = (resp.get("data") or {}).get("list") or [{}]
+        item = items[0]
+        raw_status = str(item.get("operation_status") or "").upper()
+        norm_status = "PAUSED" if raw_status in ("DISABLE", "PAUSED") else ("ACTIVE" if raw_status in ("ENABLE", "ACTIVE") else raw_status)
+        return {
+            "remote_id": str(item.get("adgroup_id") or remote_id),
+            "status": norm_status,
+            "daily_budget_minor": int(round(float(item.get("budget") or 0.0) * 100)),
+            "destination_url": str(item.get("landing_page_url") or ""),
+            "excluded_customers_sha256": str(item.get("excluded_customers_sha256") or ""),
+        }
+
+    def find_by_claim_key(self, claim_key: str) -> Optional[Dict[str, Any]]:
+        marker = claim_key[:10]
+        q = urllib.parse.urlencode({"advertiser_id": self.advertiser_id})
+        resp = self._call("GET", "adgroup/get/?%s" % q)
+        for item in (resp.get("data") or {}).get("list") or []:
+            if marker in str(item.get("adgroup_name") or ""):
+                raw_status = str(item.get("operation_status") or "").upper()
+                norm_status = "PAUSED" if raw_status in ("DISABLE", "PAUSED") else ("ACTIVE" if raw_status in ("ENABLE", "ACTIVE") else raw_status)
+                return {
+                    "remote_id": str(item.get("adgroup_id") or ""),
+                    "status": norm_status,
+                    "daily_budget_minor": int(round(float(item.get("budget") or 0.0) * 100)),
+                    "destination_url": str(item.get("landing_page_url") or ""),
+                    "excluded_customers_sha256": str(item.get("excluded_customers_sha256") or ""),
+                }
+        return None
+
+    def update_budget(self, remote_id: str, new_daily_budget_minor: int) -> Dict[str, Any]:
+        payload = {
+            "advertiser_id": self.advertiser_id,
+            "adgroup_id": remote_id,
+            "budget": round(int(new_daily_budget_minor) / 100.0, 2),
+        }
+        self._call("POST", "adgroup/update/", payload)
+        return self.readback_adset(remote_id)
+
+    def activate_adset(self, remote_id: str) -> Dict[str, Any]:
+        payload = {"advertiser_id": self.advertiser_id, "adgroup_ids": [remote_id], "operation_status": "ENABLE"}
+        self._call("POST", "adgroup/status/update/", payload)
+        return self.readback_adset(remote_id)
 
     def pause_adset(self, remote_id: str, *, reason: str = "") -> Dict[str, Any]:
         payload = {"advertiser_id": self.advertiser_id, "adgroup_ids": [remote_id], "operation_status": "DISABLE"}
@@ -315,3 +443,113 @@ class StripeClient:
             "refunds": list((json.loads(txt_r) if txt_r.strip() else {}).get("data") or []),
             "disputes": list((json.loads(txt_d) if txt_d.strip() else {}).get("data") or []),
         }
+
+
+def normalize_meta_insights(rows: Sequence[Mapping[str, Any]], *, currency: str = "USD") -> List[Dict[str, Any]]:
+    """Convert raw Meta Graph Insights rows (with 7d_click / 1d_view action breakdowns) into PACE ad rows."""
+    out: List[Dict[str, Any]] = []
+    for row in rows:
+        click_conv = 0
+        view_conv = 0
+        for act in row.get("actions") or []:
+            if str(act.get("action_type") or "") in ("purchase", "omni_purchase", "offsite_conversion.fb_pixel_purchase"):
+                click_conv += int(float(act.get("7d_click") or act.get("value") or 0))
+                view_conv += int(float(act.get("1d_view") or 0))
+        claimed_rev = 0
+        for av in row.get("action_values") or []:
+            if str(av.get("action_type") or "") in ("purchase", "omni_purchase", "offsite_conversion.fb_pixel_purchase"):
+                claimed_rev += int(round(float(av.get("value") or 0.0) * 100))
+        out.append(
+            {
+                "channel": "meta",
+                "currency": currency.upper(),
+                "campaign_name": str(row.get("campaign_name") or ""),
+                "arm_id": str(row.get("ad_name") or "unattributed"),
+                "optimization_goal": str(row.get("optimization_goal") or "PURCHASE").upper(),
+                "spend_minor": int(round(float(row.get("spend") or 0.0) * 100)),
+                "impressions": int(float(row.get("impressions") or 0)),
+                "clicks": int(float(row.get("clicks") or 0)),
+                "click_conversions": click_conv,
+                "view_conversions": view_conv,
+                "claimed_revenue_minor": claimed_rev,
+            }
+        )
+    return out
+
+
+def normalize_google_search_terms(results: Sequence[Mapping[str, Any]], *, currency: str = "USD") -> List[Dict[str, Any]]:
+    """Convert raw Google Ads GAQL search_term_view results (`costMicros`) into PACE ad rows."""
+    out: List[Dict[str, Any]] = []
+    for row in results:
+        camp = row.get("campaign") or {}
+        stv = row.get("searchTermView") or {}
+        met = row.get("metrics") or {}
+        out.append(
+            {
+                "channel": "google",
+                "currency": currency.upper(),
+                "campaign_name": str(camp.get("name") or ""),
+                "arm_id": str(camp.get("name") or "google_search"),
+                "search_term": str(stv.get("searchTerm") or ""),
+                "optimization_goal": "PURCHASE",
+                "spend_minor": int(round(float(met.get("costMicros") or 0) / 10000.0)),
+                "impressions": int(float(met.get("impressions") or 0)),
+                "clicks": int(float(met.get("clicks") or 0)),
+                "click_conversions": int(round(float(met.get("conversions") or 0))),
+                "view_conversions": 0,
+                "claimed_revenue_minor": int(round(float(met.get("conversionsValue") or 0.0) * 100)),
+            }
+        )
+    return out
+
+
+def normalize_stripe_settlements(payload: Mapping[str, Any]) -> Dict[str, Dict[str, int]]:
+    """Convert Stripe refunds & disputes API payload into gateway_settlements keyed by storefront order_id."""
+    settlements: Dict[str, Dict[str, int]] = {}
+    for ref in payload.get("refunds") or []:
+        meta = ref.get("metadata") or {}
+        oid = str(meta.get("order_id") or ref.get("charge") or "").strip()
+        if not oid:
+            continue
+        entry = settlements.setdefault(oid, {"refunded_minor": 0, "chargeback_minor": 0, "fee_minor": 0})
+        entry["refunded_minor"] += int(ref.get("amount") or 0)
+    for disp in payload.get("disputes") or []:
+        meta = disp.get("metadata") or {}
+        oid = str(meta.get("order_id") or disp.get("charge") or "").strip()
+        if not oid:
+            continue
+        entry = settlements.setdefault(oid, {"refunded_minor": 0, "chargeback_minor": 0, "fee_minor": 0})
+        entry["chargeback_minor"] += int(disp.get("amount") or 0)
+    return settlements
+
+
+def build_channel_adapter(
+    adapter_name: str,
+    *,
+    store: Any = None,
+    account_id: Optional[str] = None,
+    transport: Optional[HttpTransport] = None,
+) -> Any:
+    """Resolve `loopback` (disk-persisted in workspace) or live `meta`/`google`/`tiktok` API adapter."""
+    name = (adapter_name or "loopback").strip().lower()
+    if name == "loopback":
+        from .ads_channels import LoopbackAdPlatformAdapter
+
+        state_file = (store.root / "loopback_remote.json") if store is not None else None
+        return LoopbackAdPlatformAdapter(state_file=state_file)
+    if name == "meta":
+        acct = account_id or os.environ.get("ADOVO_META_AD_ACCOUNT_ID") or ""
+        if not acct:
+            raise PermissionError("missing Meta ad_account_id (pass --account-id or set ADOVO_META_AD_ACCOUNT_ID)")
+        return MetaMarketingClient(ad_account_id=acct, transport=transport)
+    if name == "google":
+        cid = account_id or os.environ.get("ADOVO_GOOGLE_CUSTOMER_ID") or ""
+        if not cid:
+            raise PermissionError("missing Google customer_id (pass --account-id or set ADOVO_GOOGLE_CUSTOMER_ID)")
+        return GoogleAdsClient(customer_id=cid, transport=transport)
+    if name == "tiktok":
+        adv = account_id or os.environ.get("ADOVO_TIKTOK_ADVERTISER_ID") or ""
+        if not adv:
+            raise PermissionError("missing TikTok advertiser_id (pass --account-id or set ADOVO_TIKTOK_ADVERTISER_ID)")
+        return TikTokAdsClient(advertiser_id=adv, transport=transport)
+    raise ValueError("unsupported adapter %r (allowed: loopback, meta, google, tiktok)" % adapter_name)

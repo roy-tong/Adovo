@@ -23,6 +23,11 @@ def _parse_arm_from_utm(utm_content: str) -> tuple[str, str]:
     return "unattributed", "unattributed"
 
 
+def _parse_utc_dt(value: str) -> datetime:
+    dt = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+
+
 def reconcile_three_tier_ledger(
     store: PaceStore,
     *,
@@ -47,11 +52,7 @@ def reconcile_three_tier_ledger(
     default_ship = int(mandate["storefront"]["default_shipping_minor"])
     fee_bps = int(mandate["storefront"]["payment_fee_bps"])
     maturation_days = int(mandate["targets"]["maturation_window_days"])
-    as_of = (
-        datetime.fromisoformat(as_of_date.replace("Z", "+00:00"))
-        if as_of_date
-        else datetime.now(timezone.utc)
-    )
+    as_of = _parse_utc_dt(as_of_date) if as_of_date else datetime.now(timezone.utc)
 
     arm_to_pain = {arm["arm_id"]: arm["pain_node_id"] for arm in plan["arms"]}
     buckets: Dict[str, Dict[str, Any]] = {}
@@ -145,7 +146,7 @@ def reconcile_three_tier_ledger(
         b3["verified_net_cash_minor"] += net_cash
 
         if order.get("ordered_at"):
-            ord_dt = datetime.fromisoformat(str(order["ordered_at"]).replace("Z", "+00:00"))
+            ord_dt = _parse_utc_dt(str(order["ordered_at"]))
             if (as_of - ord_dt).days < maturation_days:
                 b3["maturing_orders"] += 1
 

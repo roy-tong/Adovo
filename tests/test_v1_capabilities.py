@@ -254,9 +254,13 @@ class AdovoV1CapabilitiesTest(unittest.TestCase):
         try:
             with urllib.request.urlopen("http://127.0.0.1:%d/api/dashboard" % port, timeout=5) as resp:
                 dash = json.loads(resp.read().decode("utf-8"))
-                self.assertEqual("1.0.0", dash["version"])
+                from adovo import __version__
+
+                self.assertEqual(__version__, dash["version"])
                 self.assertTrue(dash["event_chain"]["valid"])
                 self.assertEqual("PASS", dash["geo_lift"]["verdict"])
+            with urllib.request.urlopen("http://127.0.0.1:%d/checkup" % port, timeout=5) as resp:
+                self.assertEqual(200, resp.status)
             with urllib.request.urlopen("http://127.0.0.1:%d/report.html" % port, timeout=5) as resp:
                 html_text = resp.read().decode("utf-8")
                 self.assertIn("ApexRange Global", html_text)

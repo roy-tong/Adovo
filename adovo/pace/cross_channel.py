@@ -13,6 +13,7 @@ from ..schemas import (
 )
 from ..store import PaceStore
 from .mandate import require_active_signed_mandate
+from .rbac_approval import require_role_approval
 
 
 def compute_cross_channel_rebalance(
@@ -140,4 +141,58 @@ def compute_cross_channel_rebalance(
     }
     store.save_artifact("exports", rebalance_id, doc)
     store.append_event("rebalance.proposed", {"rebalance_id": rebalance_id, "proposed_total_daily_minor": proposed_total})
+    return doc
+
+
+def apply_approved_rebalance(
+    store: PaceStore,
+    *,
+    rebalance_id: str,
+    approval_id: str,
+    channel_adapters: Optional[Mapping[str, Any]] = None,
+    channel_remote_ids: Optional[Mapping[str, str]] = None,
+) -> Dict[str, Any]:
+    """Execute a pending cross-channel rebalance plan only after verifying an RBAC `approve_rebalance` approval."""
+    doc = store.load_artifact("exports", rebalance_id)
+    if doc.get("status") != "PENDING_HUMAN_APPROVAL":
+        raise PermissionError("rebalance %s is in status %r, cannot re-apply" % (rebalance_id, doc.get("status")))
+    if int(doc["proposed_total_daily_minor"]) > int(doc["daily_account_cap_minor"]):
+        raise PermissionError("proposed total exceeds Mandate daily_account_cap_minor")
+
+    approval = require_role_approval(
+        store,
+        approval_id=approval_id,
+        expected_action="approve_rebalance",
+        expected_target_ids=(rebalance_id,),
+    )
+    adapters = channel_adapters or {}
+    remotes = channel_remote_ids or {}
+    applied_changes: List[Dict[str, Any]] = []
+    for prop in doc.get("proposals") or []:
+        ch = prop["channel"]
+        target_budget = int(prop["proposed_daily_minor"])
+        if int(prop["delta_minor"]) == 0:
+            applied_changes.append({"channel": ch, "status": "UNCHANGED", "daily_budget_minor": target_budget})
+            continue
+        if ch in adapters and ch in remotes:
+            rb = adapters[ch].update_budget(remotes[ch], target_budget)
+            applied_changes.append(
+                {"channel": ch, "remote_id": remotes[ch], "status": "APPLIED_REMOTE", "daily_budget_minor": target_budget, "readback": rb}
+            )
+        else:
+            applied_changes.append(
+                {"channel": ch, "status": "APPROVED_FOR_MANUAL_EXECUTION", "daily_budget_minor": target_budget}
+            )
+
+    doc["status"] = "APPLIED"
+    doc["approval_id"] = approval["approval_id"]
+    doc["approved_by"] = approval["actor"]
+    doc["applied_changes"] = applied_changes
+    doc["applied_at"] = utc_now_iso()
+    store.save_artifact("exports", rebalance_id, doc)
+    store.append_event(
+        "rebalance.applied",
+        {"rebalance_id": rebalance_id, "approval_id": approval["approval_id"], "changes": len(applied_changes)},
+        actor=approval["actor"],
+    )
     return doc

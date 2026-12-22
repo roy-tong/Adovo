@@ -15,6 +15,7 @@ from ..schemas import (
 from ..store import PaceStore
 from ..verdicts import is_passing
 from .mandate import require_active_signed_mandate
+from .rbac_approval import require_role_approval
 
 
 class AdChannelTransportError(RuntimeError):
@@ -215,6 +216,51 @@ def recover_indeterminate_mutation(store: PaceStore, claim_key: str, adapter: An
         _persist_claim_update(store, claim_key, new_state, remote_id, doc)
     store.save_artifact("mutations", doc["mutation_id"], doc)
     store.append_event("mutation.recovered", {"mutation_id": doc["mutation_id"], "state": doc["state"]})
+    return doc
+
+
+def activate_staged_adset(
+    store: PaceStore,
+    *,
+    claim_key: str,
+    approval_id: str,
+    adapter: Any,
+    mandate_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Activate a PAUSED readback-verified ad set only after verifying an RBAC `approve_stage_live` approval."""
+    require_active_signed_mandate(store, mandate_id)
+    with store._connect() as conn:
+        row = conn.execute("SELECT * FROM mutation_claims WHERE claim_key = ?", (claim_key,)).fetchone()
+    if row is None:
+        raise KeyError("unknown claim_key %s" % claim_key)
+    doc = json.loads(str(row["payload_json"]))
+    if doc["state"] != "readback_verified":
+        raise PermissionError(
+            "cannot activate mutation %s in state %r (must be readback_verified)" % (doc["mutation_id"], doc["state"])
+        )
+    approval = require_role_approval(
+        store,
+        approval_id=approval_id,
+        expected_action="approve_stage_live",
+        expected_target_ids=(doc["mutation_id"], doc["plan_id"], claim_key, doc["arm_id"]),
+    )
+    remote_id = str(doc["remote_id"])
+    readback = adapter.activate_adset(remote_id)
+    if str(readback.get("status") or "") != "ACTIVE":
+        raise RuntimeError("remote activation readback failed: status=%r" % readback.get("status"))
+    doc["state"] = "live_learning"
+    doc["activation_approval_id"] = approval["approval_id"]
+    doc["activated_by"] = approval["actor"]
+    doc["readback"] = readback
+    doc["updated_at"] = utc_now_iso()
+    _persist_claim_update(store, claim_key, "live_learning", remote_id, doc)
+    store.save_artifact("mutations", doc["mutation_id"], doc)
+    store.update_state(lifecycle="experimenting")
+    store.append_event(
+        "mutation.activated_live",
+        {"mutation_id": doc["mutation_id"], "remote_id": remote_id, "approval_id": approval["approval_id"]},
+        actor=approval["actor"],
+    )
     return doc
 
 

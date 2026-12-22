@@ -3,8 +3,11 @@ from __future__ import annotations
 
 import csv
 import io
+import json
+from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
+from ..file_lock import atomic_write_json
 from ..pace.mutation_gateway import AdChannelTransportError
 from ..schemas import SCHEMA_OFFLINE_PACK, make_id, require_currency, utc_now_iso
 from ..store import PaceStore
@@ -14,7 +17,8 @@ def parse_ad_channel_csv(csv_text: str, *, channel: str, currency: str = "USD") 
     """Normalize exported CSV reports from Meta Ads Manager, Google Ads (PMax/Search), or TikTok Ads."""
     ch = channel.strip().lower()
     curr = require_currency(currency)
-    reader = csv.DictReader(io.StringIO(csv_text.strip()))
+    cleaned = csv_text.lstrip("\ufeff").strip()
+    reader = csv.DictReader(io.StringIO(cleaned))
     rows: List[Dict[str, Any]] = []
     for raw in reader:
         spend_float = float(raw.get("spend") or raw.get("Cost") or raw.get("Amount spent (USD)") or 0.0)
@@ -45,15 +49,37 @@ def parse_ad_channel_csv(csv_text: str, *, channel: str, currency: str = "USD") 
 
 
 class LoopbackAdPlatformAdapter:
-    """Deterministic local ad-platform adapter for offline L1/L2 testing and dry-run staging."""
+    """Deterministic local ad-platform adapter with optional on-disk state for cross-process CLI workflows."""
 
-    def __init__(self, *, simulate_timeout_once: bool = False, inject_status_drift: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        simulate_timeout_once: bool = False,
+        inject_status_drift: bool = False,
+        state_file: Optional[str | Path] = None,
+    ) -> None:
+        self.state_file = Path(state_file).expanduser().resolve() if state_file else None
         self._by_remote_id: Dict[str, Dict[str, Any]] = {}
         self._claim_to_remote: Dict[str, str] = {}
         self.simulate_timeout_once = simulate_timeout_once
         self.inject_status_drift = inject_status_drift
+        self._load()
+
+    def _load(self) -> None:
+        if self.state_file and self.state_file.is_file():
+            data = json.loads(self.state_file.read_text(encoding="utf-8"))
+            self._by_remote_id = dict(data.get("by_remote_id") or {})
+            self._claim_to_remote = dict(data.get("claim_to_remote") or {})
+
+    def _save(self) -> None:
+        if self.state_file:
+            atomic_write_json(
+                self.state_file,
+                {"by_remote_id": self._by_remote_id, "claim_to_remote": self._claim_to_remote},
+            )
 
     def create_paused_adset(self, *, claim_key: str, spec: Mapping[str, Any]) -> Dict[str, Any]:
+        self._load()
         remote_id = "rem_%s_%d" % (spec["channel"], len(self._by_remote_id) + 1)
         stored = {
             "remote_id": remote_id,
@@ -69,29 +95,43 @@ class LoopbackAdPlatformAdapter:
         }
         self._by_remote_id[remote_id] = stored
         self._claim_to_remote[claim_key] = remote_id
+        self._save()
         if self.simulate_timeout_once:
             self.simulate_timeout_once = False
             raise AdChannelTransportError("simulated HTTP 504 gateway timeout after remote adset creation")
         return dict(stored)
 
     def readback_adset(self, remote_id: str) -> Dict[str, Any]:
+        self._load()
         if remote_id not in self._by_remote_id:
             raise KeyError("remote adset %s not found" % remote_id)
         return dict(self._by_remote_id[remote_id])
 
     def find_by_claim_key(self, claim_key: str) -> Optional[Dict[str, Any]]:
+        self._load()
         rem = self._claim_to_remote.get(claim_key)
-        return dict(self._by_remote_id[rem]) if rem else None
+        return dict(self._by_remote_id[rem]) if rem and rem in self._by_remote_id else None
 
     def update_budget(self, remote_id: str, new_daily_budget_minor: int) -> Dict[str, Any]:
+        self._load()
         rec = self._by_remote_id[remote_id]
         rec["daily_budget_minor"] = int(new_daily_budget_minor)
+        self._save()
+        return dict(rec)
+
+    def activate_adset(self, remote_id: str) -> Dict[str, Any]:
+        self._load()
+        rec = self._by_remote_id[remote_id]
+        rec["status"] = "ACTIVE"
+        self._save()
         return dict(rec)
 
     def pause_adset(self, remote_id: str, *, reason: str = "") -> Dict[str, Any]:
+        self._load()
         rec = self._by_remote_id[remote_id]
         rec["status"] = "PAUSED"
         rec["pause_reason"] = reason
+        self._save()
         return dict(rec)
 
 

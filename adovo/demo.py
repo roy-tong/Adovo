@@ -193,7 +193,7 @@ def run_crossborder_demo(workspace_dir: str | Path) -> Dict[str, Any]:
     )
 
     # 4. Controlled Paused-First Staging + Circuit Breaker + Alert Outbox + Offline Pack
-    adapter = LoopbackAdPlatformAdapter()
+    adapter = LoopbackAdPlatformAdapter(state_file=store.root / "loopback_remote.json")
     staged = stage_experiment_paused(store, plan_id=plan["plan_id"], match_id=match["match_id"], adapter=adapter)
     offline_pack = export_offline_execution_pack(store, plan_id=plan["plan_id"], negative_keywords=["[apexrange]"])
     breaker = run_circuit_breaker_tick(
@@ -297,7 +297,16 @@ def run_crossborder_demo(workspace_dir: str | Path) -> Dict[str, Any]:
     proof = export_family_proof_bundle(store, out_dir=ws / "exports" / "proof_bundle_demo")
     report_path = ws / "exports" / "executive-report.html"
     report_path.write_text(
-        render_executive_html_report(brand_name="ApexRange Global", audit=audit, ledger=ledger, rebalance=rebalance, geo_lift=geo, margin_guard=margin),
+        render_executive_html_report(
+            brand_name="ApexRange Global",
+            audit=audit,
+            ledger=ledger,
+            rebalance=rebalance,
+            fx_consolidation=fx,
+            geo_lift=geo,
+            fatigue=fatigue,
+            margin_guard=margin,
+        ),
         encoding="utf-8",
     )
     family_surfaces = project_family_task_surfaces(store, task_id="task_demo_cb_01")
