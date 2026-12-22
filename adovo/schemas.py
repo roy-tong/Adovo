@@ -11,6 +11,7 @@ from typing import Any, Dict, Sequence
 SCHEMA_MANDATE = "adovo.mandate/1"
 SCHEMA_MANDATE_TOKEN = "adovo.mandate-token/1"
 SCHEMA_SIGNAL_AUDIT = "adovo.signal-audit/1"
+SCHEMA_LIVE_PROBE = "adovo.live-probe/1"
 SCHEMA_ANGLE_PROJECTION = "adovo.angle-projection/1"
 SCHEMA_EXPERIMENT_PLAN = "adovo.experiment-plan/1"
 SCHEMA_MESSAGE_MATCH = "adovo.message-match/1"
@@ -21,13 +22,26 @@ SCHEMA_ATTRIBUTION_LEDGER = "adovo.attribution-ledger/1"
 SCHEMA_MEDIA_SPEND = "adovo.media-spend/1"
 SCHEMA_DIAGNOSTIC_FEEDBACK = "adovo.diagnostic-feedback/1"
 SCHEMA_WORKSPACE_STATUS = "adovo.workspace-status/1"
+SCHEMA_FATIGUE_REPORT = "adovo.fatigue-report/1"
+SCHEMA_VIDEO_BRIEF = "adovo.video-brief/1"
+SCHEMA_ALERT_RECEIPT = "adovo.alert-receipt/1"
+SCHEMA_REBALANCE_PLAN = "adovo.rebalance-plan/1"
+SCHEMA_FX_CONSOLIDATION = "adovo.fx-consolidation/1"
+SCHEMA_LANDER_BRIEF = "adovo.lander-brief/1"
+SCHEMA_ORGANIC_SEED = "adovo.organic-seed/1"
+SCHEMA_MARGIN_GUARD = "adovo.margin-guard/1"
+SCHEMA_GEO_LIFT = "adovo.geo-lift/1"
+SCHEMA_ROLE_APPROVAL = "adovo.role-approval/1"
 
-# Family-level schema URIs emitted by family_bridge
+# Family-level schema URIs emitted by family_bridge & proof_exporter
 FAMILY_SCHEMA_TASK_STATE = "ovo.task-state/1"
 FAMILY_SCHEMA_TASK_RESULT = "ovo.task-result/1"
 FAMILY_SCHEMA_EXECUTION_USAGE = "ovo.execution-usage/1"
 FAMILY_SCHEMA_PROBLEM_RESOLUTION = "ovo.problem-resolution/1"
 FAMILY_SCHEMA_CAPABILITY_USAGE = "ovo.capability-usage/1"
+FAMILY_SCHEMA_PROOF = "ovo.proof/1"
+FAMILY_SCHEMA_PROOF_CHECKS = "ovo.proof-checks/1"
+FAMILY_SCHEMA_REPLAY_MANIFEST = "ovo.replay-manifest/1"
 
 SUPPORTED_CHANNELS = ("meta", "google", "tiktok")
 SUPPORTED_STOREFRONTS = ("shopify", "shopline", "shoplazza", "woocommerce", "custom")

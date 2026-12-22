@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Adovo v1.0 · 跨境独立站付费增长与盈利核验台</title>
+<style>
+  :root {
+    --bg: #F6F4F0; --card: #FFFFFF; --ink: #1E1C1A; --muted: #67615A;
+    --line: #E2DBD1; --red: #A62B2B; --green: #1D6B48; --amber: #9A5B13; --dark: #23201E;
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; background:var(--bg); color:var(--ink); }
+  .top { background:var(--dark); color:#F7F4EF; padding:18px 28px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; }
+  .top h1 { margin:0; font-size:20px; letter-spacing:-0.01em; }
+  .top .sub { font-size:12px; color:#C8C0B6; margin-top:3px; }
+  .actions { display:flex; gap:10px; }
+  .btn { border:none; border-radius:7px; padding:9px 14px; font-size:13px; font-weight:600; cursor:pointer; text-decoration:none; display:inline-flex; align-items:center; gap:6px; }
+  .btn-primary { background:var(--red); color:#FFF; }
+  .btn-dark { background:#383330; color:#F7F4EF; }
+  .btn-outline { background:#FFF; color:var(--ink); border:1px solid var(--line); }
+  .nav { background:#FFF; border-bottom:1px solid var(--line); padding:0 28px; display:flex; gap:6px; overflow-x:auto; }
+  .tab { border:none; background:none; padding:14px 16px; font-size:14px; font-weight:600; color:var(--muted); cursor:pointer; border-bottom:2px solid transparent; white-space:nowrap; }
+  .tab.active { color:var(--ink); border-bottom-color:var(--red); }
+  .wrap { max-width:1180px; margin:24px auto; padding:0 24px 60px; }
+  .panel { display:none; }
+  .panel.active { display:block; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:20px 22px; margin-bottom:18px; }
+  .card h2 { margin:0 0 6px; font-size:17px; }
+  .card p.lead { margin:0 0 16px; font-size:13px; color:var(--muted); }
+  .grid4 { display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:14px; }
+  .kpi { background:#FAF8F5; border:1px solid #EBE5DC; border-radius:8px; padding:14px 16px; }
+  .kpi .label { font-size:12px; color:var(--muted); margin-bottom:6px; }
+  .kpi .val { font-size:24px; font-weight:700; }
+  .kpi.danger .val { color:var(--red); }
+  .kpi.good .val { color:var(--green); }
+  table { width:100%; border-collapse:collapse; font-size:13px; margin-top:8px; }
+  th, td { text-align:left; padding:10px 8px; border-bottom:1px solid #EFEAE2; vertical-align:top; }
+  th { font-size:11px; text-transform:uppercase; color:var(--muted); letter-spacing:0.04em; }
+  .badge { display:inline-block; padding:3px 8px; border-radius:99px; font-size:11px; font-weight:700; }
+  .b-pass { background:#E3F3EB; color:var(--green); }
+  .b-fail { background:#FBE8E8; color:var(--red); }
+  .b-warn { background:#FDF2E3; color:var(--amber); }
+  .row-form { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
+  input[type=text], input[type=number], select, textarea { border:1px solid #D8D0C5; border-radius:7px; padding:9px 12px; font-size:13px; background:#FFF; color:var(--ink); }
+  input[type=text] { flex:1; min-width:260px; }
+  pre.out { background:#1F1D1B; color:#EAE4DC; padding:14px; border-radius:8px; font-size:12px; overflow-x:auto; max-height:320px; }
+  .two-col { display:grid; grid-template-columns:repeat(auto-fit, minmax(420px, 1fr)); gap:18px; }
+</style>
+</head>
+<body>
+<div class="top">
+  <div>
+    <h1>Adovo v1.0 · 跨境独立站付费增长与盈利核验台</h1>
+    <div class="sub" id="topMeta">测出真转化，放大真回款 · 正在加载工作区...</div>
+  </div>
+  <div class="actions">
+    <a class="btn btn-dark" href="/report.html" target="_blank">打开老板盈利报告</a>
+    <a class="btn btn-dark" href="/offline-pack.csv" download="adovo-offline-pack.csv">下载投手导入包 CSV</a>
+    <button class="btn btn-primary" onclick="exportProof()">导出财务核验包</button>
+  </div>
+</div>
+
+<div class="nav">
+  <button class="tab active" onclick="showTab('t1', this)">1. 独立站体检与止血账本</button>
+  <button class="tab" onclick="showTab('t2', this)">2. 痛点测款与断货阻断</button>
+  <button class="tab" onclick="showTab('t3', this)">3. 受控投放、熔断与跨渠道调仓</button>
+  <button class="tab" onclick="showTab('t4', this)">4. 多国独立站、地域增量与权限审批</button>
+  <button class="tab" onclick="showTab('t5', this)">5. 五产品协同与 70% 毛利监控</button>
+</div>
+
+<div class="wrap">
+  <!-- TAB 1 -->
+  <div id="t1" class="panel active">
+    <div class="card">
+      <h2>现场体检任意真实独立站链接</h2>
+      <p class="lead">输入任意带 UTM 参数的独立站商品页 URL（例如 Shopify / Shopline / 店匠 / 官网落地页），实时追踪跳转是否丢参、页面响应速度及商品库存标价。</p>
+      <div class="row-form">
+        <input id="probeUrl" type="text" value="https://example.com/?utm_source=meta&utm_medium=paid&utm_campaign=q4&utm_content=adovo__PR01__pain1__arm1&fbclid=test123">
+        <button class="btn btn-primary" onclick="runLiveProbe()">立即实时体检</button>
+      </div>
+      <div id="probeResult"></div>
+    </div>
+
+    <div class="card">
+      <h2>过去 60 天独立站止血对账总览（平台虚报 vs 真实新客净毛利）</h2>
+      <p class="lead">把广告后台自报的 ROAS，与独立站扣除退款、拒付、老客复购、货品成本和运费后的实收盈利直接对齐。</p>
+      <div class="grid4" id="auditKpis"></div>
+      <table>
+        <thead><tr><th>优先级</th><th>立刻执行的止损动作</th><th>涉及可挽回预算</th><th>业务原因</th></tr></thead>
+        <tbody id="stopLossRows"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>按真实买家痛点算清首单净毛利（新客成本 NC-CAC 与净毛利回报 POAS）</h2>
+      <div class="grid4" id="ledgerKpis"></div>
+      <table>
+        <thead><tr><th>买家痛点</th><th>花费</th><th>实收纯新客</th><th>真实新客成本</th><th>首单净毛利</th><th>净毛利回报 POAS</th></tr></thead>
+        <tbody id="painRows"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- TAB 2 -->
+  <div id="t2" class="panel">
+    <div class="card">
+      <h2>独立站爆款断货 / 价格错配自动阻断体验</h2>
+      <p class="lead">模拟主推 SKU 突然售罄（OutOfStock）且独立站涨价，验证系统在花钱前自动拦截上线，杜绝“半夜断货还空烧广告费”。</p>
+      <button class="btn btn-primary" onclick="simStockout()">一键模拟：主推款断货 + 价格不符</button>
+      <div id="stockoutResult" style="margin-top:12px;"></div>
+    </div>
+
+    <div class="card">
+      <h2>反折叠正交测款矩阵（来自 Askovo 真实买家痛点）</h2>
+      <p class="lead">每个测试组在“买家痛点 × 证明方式 × 媒介版式”上拉开距离，避免换词不换义的废片被平台折叠。</p>
+      <table>
+        <thead><tr><th>测试组</th><th>绑定痛点</th><th>证明方式</th><th>版式</th><th>日预算</th><th>主打卖点标题</th></tr></thead>
+        <tbody id="armRows"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- TAB 3 -->
+  <div id="t3" class="panel">
+    <div class="card">
+      <h2>跨渠道预算调仓提案（Meta / Google / TikTok）</h2>
+      <p class="lead">按各渠道真实首单净毛利（POAS）与学习期状态，自动提出“砍亏本渠道、温和放大赚钱渠道（单次不超 20%）”的调仓单，交由负责人确认。</p>
+      <button class="btn btn-primary" onclick="runRebalance()">生成本期跨渠道调仓提案</button>
+      <div id="rebalanceBox" style="margin-top:12px;"></div>
+    </div>
+
+    <div class="card">
+      <h2>受控暂停态草稿与自动熔断记录</h2>
+      <p class="lead">所有新建广告组一律先以暂停态写入并经独立回读核验；运行中遇断货或超损立刻自动停投。</p>
+      <table>
+        <thead><tr><th>广告组</th><th>渠道</th><th>当前状态</th><th>日预算</th><th>熔断或核验说明</th></tr></thead>
+        <tbody id="mutationRows"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- TAB 4 -->
+  <div id="t4" class="panel">
+    <div class="two-col">
+      <div class="card">
+        <h2>多国家独立站盈利总账（美 / 英 / 欧锁定汇率）</h2>
+        <p class="lead">各站点按原币种独立核验，绝不跨币种硬加；仅在锁定账期汇率表后折算为老板总账。</p>
+        <button class="btn btn-primary" onclick="runMultiMarket()">核算 US / UK / EU 三站总账</button>
+        <div id="fxBox" style="margin-top:12px;"></div>
+      </div>
+
+      <div class="card">
+        <h2>地域分组真实增量实测（Geo-Holdout）</h2>
+        <p class="lead">用投放区（加州/华州/德州）对比停投对照区（俄亥俄/密歇根/伊利诺伊），实测去除平台水分后的真增量回报。</p>
+        <button class="btn btn-primary" onclick="runGeoLift()">运行地域增量净利验算</button>
+        <div id="geoBox" style="margin-top:12px;"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>企业多角色花钱审批与越权拦截测试</h2>
+      <p class="lead">测试权限隔离：财务/老板有权签署预算与调仓；只读审计员或普通运营尝试越权放量将被系统直接拒绝。</p>
+      <div class="row-form">
+        <select id="rbacRole">
+          <option value="finance">财务负责人 (finance)</option>
+          <option value="owner">品牌老板 (owner)</option>
+          <option value="media_buyer">主力投手 (media_buyer)</option>
+          <option value="operator">独立站运营 (operator)</option>
+          <option value="auditor">外部只读审计 (auditor)</option>
+        </select>
+        <select id="rbacAction">
+          <option value="approve_rebalance">批准跨渠道调仓 (approve_rebalance)</option>
+          <option value="sign_mandate">签署资金上限宪法 (sign_mandate)</option>
+          <option value="approve_stage_live">放行暂停草稿上线 (approve_stage_live)</option>
+          <option value="approve_pdp_brief">签收落地页改版单 (approve_pdp_brief)</option>
+        </select>
+        <button class="btn btn-primary" onclick="runRbac()">提交角色审批验证</button>
+      </div>
+      <div id="rbacBox"></div>
+    </div>
+  </div>
+
+  <!-- TAB 5 -->
+  <div id="t5" class="panel">
+    <div class="card">
+      <h2>OVO 内部单客交付毛利护栏（死守 ≥ 70% 软件毛利、≤ 3 小时/周人工）</h2>
+      <p class="lead">防止服务客户滑向重人力代运营：实时核算月费、AI 生成成本与每周人工工时，跌破 70% 红线立即预警。</p>
+      <div class="row-form">
+        <label>月费(美分): <input id="mgRev" type="number" value="500000" style="width:110px"></label>
+        <label>AI/生图成本(美分): <input id="mgAi" type="number" value="22000" style="width:100px"></label>
+        <label>每周人工(小时): <input id="mgHrs" type="number" step="0.5" value="2.5" style="width:80px"></label>
+        <button class="btn btn-primary" onclick="runMarginGuard()">核算交付毛利健康度</button>
+      </div>
+      <div id="marginBox"></div>
+    </div>
+
+    <div class="card">
+      <h2>五产品协同输出（向 Askovo / Folovo / Growovo / Verovo 自动供血）</h2>
+      <p class="lead">真金白银跑出的每个痛点结论，自动分流给上游用研、独立站改页与免费自然流量。</p>
+      <table>
+        <thead><tr><th>痛点节点</th><th>经营定性</th><th>反哺产品用研 (Askovo)</th><th>联动改页与免费流量 (Folovo / Growovo)</th></tr></thead>
+        <tbody id="feedbackRows"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div id="proofToast"></div>
+</div>
+
+<script>
+const money = (m, c='USD') => m == null ? '—' : ({USD:'$',EUR:'€',GBP:'£',CNY:'¥'}[c]||c+' ') + (m/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const badge = (v) => `<span class="badge ${v==='PASS'||v==='SCALE_WINNER'?'b-pass':(v==='FAIL'||v==='BLOCKED'||v==='PAIN_FALSIFIED'?'b-fail':'b-warn')}">${v}</span>`;
+
+function showTab(id, el) {
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  el.classList.add('active');
+}
+
+async function api(path, body) {
+  const r = await fetch(path, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body||{})});
+  const j = await r.json();
+  return {ok: r.ok, status: r.status, data: j};
+}
+
+async function loadDashboard() {
+  const r = await fetch('/api/dashboard');
+  const d = await r.json();
+  const brand = d.mandate ? d.mandate.brand_name : 'Demo Brand';
+  document.getElementById('topMeta').textContent =
+    `${brand} · 独立站 ${d.mandate?.storefront?.domain || ''} · 账本事件 ${d.event_chain.count} 条防篡改核验: ${d.event_chain.valid ? '正常' : '异常'}`;
+
+  if (d.audit) {
+    const m = d.audit.metrics;
+    const bleed = (m.broken_pipe_spend_minor||0)+(m.brand_cannibal_spend_minor||0)+(m.shallow_trap_spend_minor||0);
+    document.getElementById('auditKpis').innerHTML = `
+      <div class="kpi"><div class="label">账期总广告花费</div><div class="val">${money(m.total_ad_spend_minor)}</div></div>
+      <div class="kpi danger"><div class="label">已抓出可止损出血</div><div class="val">${money(bleed)}</div></div>
+      <div class="kpi danger"><div class="label">平台自报虚高倍数</div><div class="val">${m.inflation_multiplier ?? '—'}x</div></div>
+      <div class="kpi"><div class="label">全站实收净营收 / 花费 (MER)</div><div class="val">${m.storefront_mer ?? '—'}x</div></div>`;
+    document.getElementById('stopLossRows').innerHTML = (d.audit.stop_loss_actions||[]).map(a =>
+      `<tr><td>P${a.priority}</td><td><strong>${a.action}</strong></td><td>${money(a.recoverable_spend_minor)}</td><td>${a.detail}</td></tr>`).join('');
+  }
+
+  if (d.ledger) {
+    const s = d.ledger.summary;
+    document.getElementById('ledgerKpis').innerHTML = `
+      <div class="kpi good"><div class="label">实收纯新客数</div><div class="val">${s.total_verified_new_customers}</div></div>
+      <div class="kpi"><div class="label">真实新客成本 (NC-CAC)</div><div class="val">${money(s.blended_nc_cac_minor)}</div></div>
+      <div class="kpi good"><div class="label">新客首单贡献净毛利</div><div class="val">${money(s.total_verified_gross_profit_minor)}</div></div>
+      <div class="kpi good"><div class="label">综合广告净毛利回报 (POAS)</div><div class="val">${s.blended_poas ?? '—'}x</div></div>`;
+    document.getElementById('painRows').innerHTML = (d.ledger.by_pain||[]).map(p =>
+      `<tr><td><strong>${p.pain_node_id}</strong></td><td>${money(p.spend_minor)}</td><td>${p.verified_new_customers}</td><td>${money(p.verified_nc_cac_minor)}</td><td>${money(p.verified_gross_profit_minor)}</td><td><strong>${p.verified_poas ?? '—'}x</strong></td></tr>`).join('');
+  }
+
+  if (d.plan) {
+    document.getElementById('armRows').innerHTML = (d.plan.arms||[]).map(a =>
+      `<tr><td>${a.arm_id}</td><td>${a.pain_node_id}</td><td>${a.proof_mechanism}</td><td>${a.creative_format}</td><td>${money(a.daily_budget_minor)}</td><td>${a.hook_headline}</td></tr>`).join('');
+  }
+
+  document.getElementById('mutationRows').innerHTML = (d.mutations||[]).map(m =>
+    `<tr><td>${m.arm_id}</td><td>${m.channel.toUpperCase()}</td><td>${badge(m.state==='paused_by_guard'?'BLOCKED':'PASS')} ${m.state}</td><td>${money(m.desired_spec?.daily_budget_minor)}</td><td>${(m.guard_reasons||['独立回读与老客排除核验通过']).join(', ')}</td></tr>`).join('');
+
+  if (d.feedback) {
+    document.getElementById('feedbackRows').innerHTML = (d.feedback.signals||[]).map(s =>
+      `<tr><td><strong>${s.pain_node_id}</strong></td><td>${badge(s.classification)}</td><td>${s.askovo_recommendation}</td><td>${s.folovo_growovo_recommendation}</td></tr>`).join('');
+  }
+}
+
+async function runLiveProbe() {
+  document.getElementById('probeResult').innerHTML = '<p>正在真实访问目标独立站并检查跳转与商品库存...</p>';
+  const res = await api('/api/probe-url', {url: document.getElementById('probeUrl').value});
+  const d = res.data;
+  if (!res.ok) { document.getElementById('probeResult').innerHTML = `<pre class="out">${JSON.stringify(d,null,2)}</pre>`; return; }
+  document.getElementById('probeResult').innerHTML = `
+    <div class="grid4" style="margin-top:10px;">
+      <div class="kpi"><div class="label">检测结果</div><div class="val">${badge(d.verdict)}</div></div>
+      <div class="kpi"><div class="label">识别建站平台 / HTTP</div><div class="val">${d.storefront_platform} / ${d.http_status}</div></div>
+      <div class="kpi"><div class="label">跳转次数 / 耗时</div><div class="val">${d.hop_count} 跳 / ${d.total_latency_ms}ms</div></div>
+      <div class="kpi ${d.dropped_tracking_params?.length?'danger':'good'}"><div class="label">丢参数量</div><div class="val">${d.dropped_tracking_params?.length||0} 项</div></div>
+    </div>
+    <p style="font-size:13px;color:#555;margin-top:8px;">最终落地地址：<code>${d.final_url}</code> · 页面标题：${d.page_title||'—'}</p>`;
+}
+
+async function simStockout() {
+  const res = await api('/api/simulate-stockout-block', {});
+  const d = res.data;
+  const rows = (d.arms||[]).flatMap(a => a.findings).map(f => `<li>${badge(f.verdict)} <strong>${f.id}</strong>：${f.summary}</li>`).join('');
+  document.getElementById('stockoutResult').innerHTML = `<p>总体拦截结论：${badge(d.verdict)}（已自动拒绝进入广告投放队列）</p><ul>${rows}</ul>`;
+}
+
+async function runRebalance() {
+  const res = await api('/api/rebalance', {});
+  const d = res.data;
+  const rows = (d.proposals||[]).map(p =>
+    `<tr><td><strong>${p.channel.toUpperCase()}</strong></td><td>${money(p.current_daily_minor)}</td><td>${money(p.proposed_daily_minor)}</td><td><strong>${p.delta_pct}</strong></td><td>${p.verified_poas}x</td><td>${p.reason}</td></tr>`).join('');
+  document.getElementById('rebalanceBox').innerHTML = `<table><thead><tr><th>渠道</th><th>当前日预算</th><th>建议日预算</th><th>幅度</th><th>真实 POAS</th><th>业务理由</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+async function runMultiMarket() {
+  const res = await api('/api/multi-market', {});
+  const d = res.data;
+  const c = d.consolidated;
+  const rows = (d.markets||[]).map(m =>
+    `<tr><td><strong>${m.market}</strong> (${m.native_currency})</td><td>${money(m.native.ad_spend_minor,m.native_currency)}</td><td>${money(m.native.gross_profit_minor,m.native_currency)}</td><td>${m.native.verified_poas}x</td><td>${money(m.reporting.gross_profit_minor,d.reporting_currency)}</td></tr>`).join('');
+  document.getElementById('fxBox').innerHTML = `
+    <p>折算总净毛利：<strong>${money(c.total_gross_profit_minor,d.reporting_currency)}</strong> · 综合 POAS：<strong>${c.consolidated_poas}x</strong> · 综合 MER：<strong>${c.consolidated_mer}x</strong></p>
+    <table><thead><tr><th>站点</th><th>原币花费</th><th>原币净毛利</th><th>站点 POAS</th><th>折算净毛利(${d.reporting_currency})</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+async function runGeoLift() {
+  const res = await api('/api/geo-lift', {});
+  const d = res.data;
+  const m = d.metrics;
+  document.getElementById('geoBox').innerHTML = `
+    <p>增量裁决：${badge(d.verdict)} · ${d.summary}</p>
+    <div class="grid4">
+      <div class="kpi good"><div class="label">真实增量净营收</div><div class="val">${money(m.incremental_net_revenue_minor)}</div></div>
+      <div class="kpi good"><div class="label">真实增量 iROAS</div><div class="val">${m.incremental_roas}x</div></div>
+      <div class="kpi good"><div class="label">真实增量 iPOAS</div><div class="val">${m.incremental_poas}x</div></div>
+      <div class="kpi"><div class="label">统计显著性 p 值</div><div class="val">${m.p_value}</div></div>
+    </div>`;
+}
+
+async function runRbac() {
+  const res = await api('/api/role-approve', {
+    role: document.getElementById('rbacRole').value,
+    action: document.getElementById('rbacAction').value,
+    actor: document.getElementById('rbacRole').value + '_user',
+  });
+  if (!res.ok) {
+    document.getElementById('rbacBox').innerHTML = `<p>${badge('BLOCKED')} 越权拦截生效：${res.data.error}</p>`;
+  } else {
+    document.getElementById('rbacBox').innerHTML = `<p>${badge('PASS')} 审批已签入防篡改账本：角色 <strong>${res.data.role}</strong> 批准 <code>${res.data.action}</code>（单号 ${res.data.approval_id}）</p>`;
+  }
+}
+
+async function runMarginGuard() {
+  const res = await api('/api/margin-guard', {
+    monthly_subscription_minor: Number(document.getElementById('mgRev').value),
+    model_and_render_cost_minor: Number(document.getElementById('mgAi').value),
+    weekly_human_hours: Number(document.getElementById('mgHrs').value),
+  });
+  const d = res.data;
+  document.getElementById('marginBox').innerHTML = `
+    <div class="grid4" style="margin-top:10px;">
+      <div class="kpi ${d.verdict==='PASS'?'good':'danger'}"><div class="label">毛利健康状态</div><div class="val">${badge(d.verdict)} ${d.gross_margin_pct}%</div></div>
+      <div class="kpi"><div class="label">月毛利净额</div><div class="val">${money(d.gross_margin_minor)}</div></div>
+      <div class="kpi"><div class="label">月折算人工成本</div><div class="val">${money(d.monthly_human_cost_minor)}</div></div>
+      <div class="kpi"><div class="label">每周人工工时</div><div class="val">${d.weekly_human_hours} 小时</div></div>
+    </div>
+    ${(d.remediation_actions||[]).length ? '<p style="color:#A62B2B;margin-top:8px;">预警动作：' + d.remediation_actions.join('；') + '</p>' : '<p style="color:#1D6B48;margin-top:8px;">符合 ≥ 70% 软件化毛利与 ≤ 3 小时/周人效红线。</p>'}`;
+}
+
+async function exportProof() {
+  const res = await api('/api/export-proof', {});
+  document.getElementById('proofToast').innerHTML = `<div class="card"><h2>已生成 OVO 标准财务核验包 (ovo.proof/1)</h2><p>Proof ID: <code>${res.data.proof_id}</code> · 打包工件 ${res.data.artifact_count} 份 · 目录：<code>${res.data.bundle_dir}</code></p></div>`;
+}
+
+loadDashboard();
+</script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-"""Adovo MCP Server (Stdio JSON-RPC 2.0, zero external dependencies).
+"""Adovo v1.0.0 MCP Server (Stdio JSON-RPC 2.0, zero external dependencies).
 
 Respects OVO Family MCP tool ceiling:
 - DEFAULT_MCP_PROFILE = "task" exposes 10 high-level task tools (<= 12 cap).
@@ -14,19 +14,30 @@ from typing import Any, Dict, List, Optional
 
 from . import __version__
 from .adapters.ads_channels import LoopbackAdPlatformAdapter, export_offline_execution_pack
+from .adapters.live_probe import probe_storefront_url
 from .adapters.storefront_reconcile import normalize_storefront_orders
 from .cli import compute_next_action
 from .pace.angle_projection import project_from_askovo_reasoning, sync_upstream_invalidation
 from .pace.attribution_ledger import reconcile_three_tier_ledger
+from .pace.cross_channel import compute_cross_channel_rebalance
 from .pace.experiment_ir import compile_experiment_plan
 from .pace.family_bridge import (
     export_diagnostic_feedback,
     export_verovo_economics_bundle,
     project_family_task_surfaces,
 )
+from .pace.geo_lift import evaluate_geo_holdout_incrementality
 from .pace.mandate import CONFIRMATION_PHRASE, create_draft_mandate, sign_mandate_cli_only
+from .pace.matrix_sync import (
+    evaluate_ovo_internal_margin_guard,
+    export_folovo_lander_briefs,
+    sync_growovo_organic_loop,
+)
 from .pace.message_match import check_experiment_message_match
+from .pace.multi_market import consolidate_multi_market_storefronts
 from .pace.mutation_gateway import run_circuit_breaker_tick, stage_experiment_paused
+from .pace.proof_exporter import export_family_proof_bundle
+from .pace.rbac_approval import record_role_approval
 from .pace.signal_audit import run_signal_audit
 from .store import PaceStore
 
@@ -58,18 +69,12 @@ ALL_MCP_TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "adovo_draft_mandate",
-        "description": "Draft a capital & storefront Mandate and return the CLI command for the human owner to sign it (MCP cannot self-sign).",
+        "description": "Draft a capital & storefront Mandate and return the CLI sign-off command (MCP cannot self-sign).",
         "inputSchema": {
             "type": "object",
             "required": [
-                "brand_name",
-                "storefront_platform",
-                "storefront_domain",
-                "currency",
-                "channels",
-                "daily_account_cap_minor",
-                "arm_stop_loss_minor",
-                "target_nc_cac_minor",
+                "brand_name", "storefront_platform", "storefront_domain", "currency",
+                "channels", "daily_account_cap_minor", "arm_stop_loss_minor", "target_nc_cac_minor",
             ],
             "properties": {
                 "workspace": {"type": "string"},
@@ -88,13 +93,13 @@ ALL_MCP_TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "adovo_audit_signals",
-        "description": "Run 4-dimension cross-border tracking & storefront bleed audit (checkout UTM drops, CAPI dedup, PMax brand cannibalization, net cash NC-CAC/POAS/MER).",
+        "description": "Run 4-dimension cross-border tracking & storefront bleed audit or live storefront URL probe.",
         "inputSchema": {
             "type": "object",
-            "required": ["currency"],
             "properties": {
                 "workspace": {"type": "string"},
-                "currency": {"type": "string"},
+                "probe_url": {"type": "string"},
+                "currency": {"type": "string", "default": "USD"},
                 "storefront_platform": {"type": "string", "default": "shopify"},
                 "brand_terms": {"type": "array", "items": {"type": "string"}},
                 "url_traces": {"type": "array", "items": {"type": "object"}},
@@ -162,13 +167,14 @@ ALL_MCP_TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "adovo_reconcile",
-        "description": "Reconcile 3-tier attribution ledger separating platform ROAS, storefront behavior, and net settled NC-CAC / POAS / MER.",
+        "description": "Reconcile 3-tier attribution ledger (NC-CAC / POAS / MER), multi-market FX consolidation, or Geo-Holdout incrementality.",
         "inputSchema": {
             "type": "object",
-            "required": ["plan_id"],
             "properties": {
                 "workspace": {"type": "string"},
+                "op": {"type": "string", "enum": ["ledger", "multi_market", "geo_lift", "rebalance"], "default": "ledger"},
                 "plan_id": {"type": "string"},
+                "payload": {"type": "object"},
                 "storefront_platform": {"type": "string", "default": "shopify"},
                 "currency": {"type": "string", "default": "USD"},
                 "platform_rows": {"type": "array", "items": {"type": "object"}},
@@ -181,19 +187,16 @@ ALL_MCP_TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "adovo_export_family",
-        "description": "Export Verovo CPAO execution-usage/media-spend bundle and Askovo/Folovo/Growovo diagnostic feedback.",
+        "description": "Export Verovo CPAO usage, Askovo/Folovo/Growovo matrix briefs, OVO 70% margin guard, or ovo.proof/1 Proof Bundle.",
         "inputSchema": {
             "type": "object",
-            "required": ["ledger_id"],
             "properties": {
                 "workspace": {"type": "string"},
+                "op": {"type": "string", "enum": ["economics_and_feedback", "margin_guard", "proof_bundle", "matrix_briefs"], "default": "economics_and_feedback"},
                 "ledger_id": {"type": "string"},
+                "payload": {"type": "object"},
                 "task_id": {"type": "string", "default": "task_adovo_mcp"},
                 "run_id": {"type": "string", "default": "run_adovo_01"},
-                "model_tokens": {"type": "integer", "default": 0},
-                "creative_renders": {"type": "integer", "default": 0},
-                "human_review_minutes": {"type": "number", "default": 0},
-                "rework_attempts": {"type": "integer", "default": 0},
             },
         },
     },
@@ -211,7 +214,7 @@ ALL_MCP_TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "adovo_sync_upstream",
-        "description": "Full-profile tool: verify Askovo product-reasoning.json hash or export offline media-buyer pack.",
+        "description": "Full-profile tool: verify Askovo hash, export offline pack, or record RBAC role approval.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -219,6 +222,7 @@ ALL_MCP_TOOLS: List[Dict[str, Any]] = [
                 "projection_id": {"type": "string"},
                 "reasoning_path": {"type": "string"},
                 "export_offline_plan_id": {"type": "string"},
+                "role_approval": {"type": "object"},
             },
         },
     },
@@ -245,42 +249,29 @@ def dispatch_tool_call(name: str, arguments: Dict[str, Any], *, profile: Optiona
     store = PaceStore(arguments.get("workspace") or None)
 
     if name == "adovo_status":
-        return {
-            "workspace": store.read_state(),
-            "family": project_family_task_surfaces(store),
-            "event_chain": store.verify_event_chain(),
-        }
+        return {"workspace": store.read_state(), "family": project_family_task_surfaces(store), "event_chain": store.verify_event_chain()}
     if name == "adovo_next":
         return compute_next_action(store)
     if name == "adovo_draft_mandate":
         if arguments.get("attempt_self_sign"):
-            sign_mandate_cli_only(
-                store,
-                "forbidden",
-                signed_by="mcp_agent",
-                token_nonce="",
-                confirmation_phrase=CONFIRMATION_PHRASE,
-                via_mcp=True,
-            )
+            sign_mandate_cli_only(store, "forbidden", signed_by="mcp_agent", token_nonce="", confirmation_phrase=CONFIRMATION_PHRASE, via_mcp=True)
         clean_args = {k: v for k, v in arguments.items() if k not in ("workspace", "attempt_self_sign")}
         doc = create_draft_mandate(store, **clean_args)
-        return {
-            "mandate": doc,
-            "human_signoff_command": (
-                "adovo mandate token --mandate-id %s && adovo mandate sign --mandate-id %s --by \"$USER\" --token <NONCE> --confirm %s"
-                % (doc["mandate_id"], doc["mandate_id"], CONFIRMATION_PHRASE)
-            ),
-        }
+        return {"mandate": doc, "human_signoff_command": "adovo mandate token --mandate-id %s && adovo mandate sign --mandate-id %s --by \"$USER\" --token <NONCE> --confirm %s" % (doc["mandate_id"], doc["mandate_id"], CONFIRMATION_PHRASE)}
     if name == "adovo_audit_signals":
+        if arguments.get("probe_url"):
+            res = probe_storefront_url(str(arguments["probe_url"]))
+            res.pop("html_snapshot", None)
+            return res
         orders = normalize_storefront_orders(
             arguments.get("storefront_orders", []),
             platform=arguments.get("storefront_platform", "shopify"),
-            default_currency=arguments["currency"],
+            default_currency=arguments.get("currency", "USD"),
             gateway_settlements=arguments.get("gateway_settlements"),
         )
         return run_signal_audit(
             store,
-            currency=arguments["currency"],
+            currency=arguments.get("currency", "USD"),
             brand_terms=arguments.get("brand_terms", []),
             url_traces=arguments.get("url_traces", []),
             capi_events=arguments.get("capi_events", []),
@@ -288,9 +279,7 @@ def dispatch_tool_call(name: str, arguments: Dict[str, Any], *, profile: Optiona
             storefront_orders=orders,
         )
     if name == "adovo_project_angles":
-        return project_from_askovo_reasoning(
-            store, arguments["reasoning_path"], study_id=arguments.get("study_id", "askovo-study")
-        )
+        return project_from_askovo_reasoning(store, arguments["reasoning_path"], study_id=arguments.get("study_id", "askovo-study"))
     if name == "adovo_plan_experiment":
         return compile_experiment_plan(
             store,
@@ -301,15 +290,18 @@ def dispatch_tool_call(name: str, arguments: Dict[str, Any], *, profile: Optiona
             control_nc_cac_minor=arguments.get("control_nc_cac_minor"),
         )
     if name == "adovo_check_match":
-        return check_experiment_message_match(
-            store, plan_id=arguments["plan_id"], page_snapshots=arguments["page_snapshots"]
-        )
+        return check_experiment_message_match(store, plan_id=arguments["plan_id"], page_snapshots=arguments["page_snapshots"])
     if name == "adovo_stage_paused":
-        adapter = LoopbackAdPlatformAdapter()
-        return stage_experiment_paused(
-            store, plan_id=arguments["plan_id"], match_id=arguments["match_id"], adapter=adapter
-        )
+        return stage_experiment_paused(store, plan_id=arguments["plan_id"], match_id=arguments["match_id"], adapter=LoopbackAdPlatformAdapter())
     if name == "adovo_reconcile":
+        op = str(arguments.get("op") or "ledger")
+        payload = arguments.get("payload") or {}
+        if op == "multi_market":
+            return consolidate_multi_market_storefronts(store, **payload)
+        if op == "geo_lift":
+            return evaluate_geo_holdout_incrementality(store, **payload)
+        if op == "rebalance":
+            return compute_cross_channel_rebalance(store, **payload)
         orders = normalize_storefront_orders(
             arguments.get("storefront_orders", []),
             platform=arguments.get("storefront_platform", "shopify"),
@@ -325,26 +317,27 @@ def dispatch_tool_call(name: str, arguments: Dict[str, Any], *, profile: Optiona
             as_of_date=arguments.get("as_of_date"),
         )
     if name == "adovo_export_family":
-        verovo = export_verovo_economics_bundle(
-            store,
-            ledger_id=arguments["ledger_id"],
-            task_id=arguments.get("task_id", "task_adovo_mcp"),
-            run_id=arguments.get("run_id", "run_adovo_01"),
-            model_tokens=int(arguments.get("model_tokens", 0)),
-            creative_renders=int(arguments.get("creative_renders", 0)),
-            human_review_minutes=float(arguments.get("human_review_minutes", 0.0)),
-            rework_attempts=int(arguments.get("rework_attempts", 0)),
-        )
+        op = str(arguments.get("op") or "economics_and_feedback")
+        payload = arguments.get("payload") or {}
+        if op == "margin_guard":
+            return evaluate_ovo_internal_margin_guard(store, **payload)
+        if op == "proof_bundle":
+            return export_family_proof_bundle(store, **payload)
+        if op == "matrix_briefs":
+            lander = export_folovo_lander_briefs(store, feedback_id=payload["feedback_id"], storefront_domain=payload["storefront_domain"])
+            org = sync_growovo_organic_loop(store, inbound_organic_seeds=payload.get("inbound_organic_seeds", []), feedback_id=payload["feedback_id"])
+            return {"lander_brief": lander, "organic_sync": org}
+        verovo = export_verovo_economics_bundle(store, ledger_id=arguments["ledger_id"], task_id=arguments.get("task_id", "task_adovo_mcp"), run_id=arguments.get("run_id", "run_adovo_01"))
         feedback = export_diagnostic_feedback(store, ledger_id=arguments["ledger_id"])
         return {"verovo_bundle": verovo, "diagnostic_feedback": feedback}
     if name == "adovo_guard_tick":
-        adapter = LoopbackAdPlatformAdapter()
-        return run_circuit_breaker_tick(store, live_telemetry=arguments["live_telemetry"], adapter=adapter)
+        return run_circuit_breaker_tick(store, live_telemetry=arguments["live_telemetry"], adapter=LoopbackAdPlatformAdapter())
     if name == "adovo_sync_upstream":
+        if arguments.get("role_approval"):
+            return record_role_approval(store, **arguments["role_approval"])
         if arguments.get("export_offline_plan_id"):
             return export_offline_execution_pack(store, plan_id=arguments["export_offline_plan_id"])
         return sync_upstream_invalidation(store, arguments["projection_id"], arguments["reasoning_path"])
-
     raise LookupError("unknown tool %r" % name)
 
 
@@ -374,22 +367,12 @@ def handle_jsonrpc_message(req: Dict[str, Any], *, profile: Optional[str] = None
             return {
                 "jsonrpc": "2.0",
                 "id": msg_id,
-                "result": {
-                    "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, sort_keys=True)}],
-                    "isError": False,
-                },
+                "result": {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, sort_keys=True)}], "isError": False},
             }
         except LookupError as exc:
             return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": -32601, "message": str(exc)}}
         except Exception as exc:
-            return {
-                "jsonrpc": "2.0",
-                "id": msg_id,
-                "result": {
-                    "content": [{"type": "text", "text": json.dumps({"error": str(exc)}, ensure_ascii=False)}],
-                    "isError": True,
-                },
-            }
+            return {"jsonrpc": "2.0", "id": msg_id, "result": {"content": [{"type": "text", "text": json.dumps({"error": str(exc)}, ensure_ascii=False)}], "isError": True}}
     return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": -32601, "message": "Method not found: %r" % method}}
 
 

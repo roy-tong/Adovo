@@ -5,17 +5,18 @@
 
 面向跨境品牌与独立站团队的开源 AI 付费增长与转化核验服务。
 
-*边界：覆盖 Meta / Google / TikTok 追踪断链与水分审计、基于实证痛点的反折叠创意实验矩阵、独立站商品页（PDP / 软文页）库存与承诺对齐门禁、受控 `PAUSED` 草稿推送网关，以及独立站（Shopify / Shopline / 店匠 / WooCommerce + Stripe / PayPal）三层净毛利（`NC-CAC` / `POAS` / `MER`）对账。当前为 `v0.1.0` 工程预览，真实客户账期 L3 对照验证推进中。*
+*边界：覆盖 Meta / Google / TikTok 追踪断链与水分审计、实时独立站在线探针、基于实证痛点的反折叠创意实验矩阵、独立站商品页（PDP / 软文页）库存与承诺对齐门禁、受控 `PAUSED` 草稿推送网关、跨渠道预算调仓、多国多币种汇总、地域增量实验（Geo-Holdout）、多角色审批、财务级 `ovo.proof/1` 核验包与本地浏览器交互体验台（`adovo serve`）。当前工程版本 `v1.0.0`（L1 全绿；真实外部客户账期 L3 商业验收推进中）。*
 
 [OVO Lab 统一官网](https://roy-tong.github.io/ovo/) · [English](README.md) · [产品架构正本](../01-族级文档/研发交付/OVO-Adovo-跨境付费增长与独立站转化核验方案-v1-20261221.md)
 
 **关注进展：** [X @elliwoodtong](https://x.com/elliwoodtong) · [加入 OVO Lab Discord](https://discord.gg/UqrM8MCXb)
 
-## 30 秒离线体验（零网络、零广告户，体验完整门禁与独立站对账）
+## 30 秒本地体验（命令行 + 浏览器交互台）
 
 ```bash
 pip install -e .
-adovo demo
+adovo demo           # 命令行跑通全套跨境独立站止血、断货熔断、净毛利对账与地域增量实测
+adovo serve          # 打开浏览器访问 http://127.0.0.1:8787 体验完整交互台与实时独立站体检
 ```
 
 `adovo demo` 在本地运行一套跨境独立站合成夹具（Meta ASC + Google PMax/Search + TikTok Ads 交叉核对 Shopify 订单与 Stripe/PayPal 退款拒付结算单），依次校验 **PACE**（*Paid Acquisition & Conversion Engine*）七大确定性模块：

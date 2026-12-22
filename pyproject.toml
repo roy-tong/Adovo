@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "adovo"
-version = "0.1.0"
-description = "Adovo: Paid acquisition, storefront message-match gating, controlled ad staging, and net-revenue POAS/NC-CAC verification for cross-border brands."
+version = "1.0.0"
+description = "Adovo: Paid acquisition, storefront message-match gating, controlled ad staging, cross-channel POAS rebalancing, geo-lift incrementality, and interactive executive console for cross-border brands."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
 authors = [{ name = "Roy.Tong" }]
-keywords = ["paid-acquisition", "attribution", "cross-border", "shopify", "dtc", "poas", "ai-agent", "mcp"]
+keywords = ["paid-acquisition", "attribution", "cross-border", "shopify", "dtc", "poas", "geo-lift", "ai-agent", "mcp"]
 dependencies = []
 
 [project.urls]
@@ -33,4 +33,5 @@ adovo = "adovo"
 "adovo._skills" = "skills/adovo"
 
 [tool.setuptools.package-data]
+adovo = ["assets/*.html"]
 "adovo._skills" = ["*.md"]

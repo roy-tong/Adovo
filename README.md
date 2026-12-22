@@ -4,7 +4,7 @@
 
 Open-source AI paid acquisition, independent storefront conversion verification, and controlled ad experimentation for cross-border brands.
 
-*Scope: Meta / Google / TikTok tracking & waste audit, orthogonal pain-driven creative experiments, storefront PDP/Lander stockout & promise gating, controlled `PAUSED`-first staging, and net-cash `NC-CAC` / `POAS` / `MER` reconciliation. Engineering preview (`v0.1.0`) — L3 live billing period validation pending.*
+*Scope: Meta / Google / TikTok tracking & waste audit, live storefront URL/stockout probe, orthogonal pain-driven creative experiments, controlled `PAUSED`-first staging & circuit breaker, cross-channel POAS rebalancing, multi-market FX consolidation, Geo-Holdout incrementality, RBAC approvals, `ovo.proof/1` financial proof bundles, and local interactive browser console (`adovo serve`). Engineering release `v1.0.0` (L1 verified; external live client L3 validation pending).*
 
 [OVO Lab unified website](https://roy-tong.github.io/ovo/en.html) · [简体中文](README.zh-CN.md) · [Architecture & Family Spec](../01-族级文档/研发交付/OVO-Adovo-跨境付费增长与独立站转化核验方案-v1-20261221.md)
 
@@ -12,11 +12,12 @@ Open-source AI paid acquisition, independent storefront conversion verification,
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-## 30-Second Offline Tryout (Zero Network, Zero Ad Account)
+## 30-Second Local Tryout (CLI + Browser Console)
 
 ```bash
 pip install -e .
-adovo demo
+adovo demo           # Run full v1.0 cross-border storefront demo offline
+adovo serve          # Open http://127.0.0.1:8787 to experience the interactive console & live URL probe
 ```
 
 `adovo demo` runs an offline cross-border independent storefront fixture (Meta ASC + Google PMax/Search + TikTok Ads against Shopify + Stripe/PayPal net settlements) through all seven **PACE** (*Paid Acquisition & Conversion Engine*) guards:

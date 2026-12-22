@@ -1,0 +1,251 @@
+"""Local-first Interactive Web Companion Console for Adovo v1.0.0 (`adovo serve`).
+
+Pure Python stdlib HTTP server wired directly to real PACE deterministic primitives so a
+founder or brand owner can interactively experience every v0.1-v1.0 capability in a browser.
+"""
+from __future__ import annotations
+
+import json
+import tempfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+from . import __version__
+from .adapters.ads_channels import LoopbackAdPlatformAdapter, export_offline_execution_pack
+from .adapters.importers import import_ad_platform_export, import_storefront_export, render_offline_pack_csv
+from .adapters.live_probe import probe_storefront_url
+from .demo import run_crossborder_demo
+from .pace.cross_channel import compute_cross_channel_rebalance
+from .pace.fatigue_and_survey import evaluate_creative_fatigue_and_survey, export_vidovo_multi_aspect_brief
+from .pace.geo_lift import evaluate_geo_holdout_incrementality
+from .pace.matrix_sync import (
+    evaluate_ovo_internal_margin_guard,
+    export_folovo_lander_briefs,
+    sync_growovo_organic_loop,
+)
+from .pace.message_match import check_experiment_message_match
+from .pace.multi_market import consolidate_multi_market_storefronts
+from .pace.mutation_gateway import adjust_budget_with_learning_lock, run_circuit_breaker_tick
+from .pace.proof_exporter import export_family_proof_bundle
+from .pace.rbac_approval import record_role_approval
+from .pace.signal_audit import run_signal_audit
+from .report_html import render_executive_html_report
+from .store import PaceStore
+
+ASSETS_DIR = Path(__file__).resolve().parent / "assets"
+
+
+class AdovoConsoleApp:
+    """Stateful workspace controller backing the local browser console."""
+
+    def __init__(self, workspace: Optional[str | Path] = None, *, preload_demo: bool = True) -> None:
+        ws_path = Path(workspace).expanduser().resolve() if workspace else Path(tempfile.mkdtemp(prefix="adovo-console-"))
+        self.store = PaceStore(ws_path)
+        self.adapter = LoopbackAdPlatformAdapter()
+        self.demo_summary: Optional[Dict[str, Any]] = None
+        if preload_demo and not self.store.read_state().get("active_mandate_id"):
+            self.demo_summary = run_crossborder_demo(ws_path)
+            self.store = PaceStore(ws_path)
+
+    def get_dashboard_payload(self) -> Dict[str, Any]:
+        ws = self.store.read_state()
+        mandate = self.store.load_artifact("mandates", ws["active_mandate_id"]) if ws.get("active_mandate_id") else None
+        audit = self.store.load_artifact("audits", ws["latest_audit_id"]) if ws.get("latest_audit_id") else None
+        projection = self.store.load_artifact("projections", ws["latest_projection_id"]) if ws.get("latest_projection_id") else None
+        plan = self.store.load_artifact("plans", ws["latest_plan_id"]) if ws.get("latest_plan_id") else None
+        ledger = self.store.load_artifact("ledgers", ws["latest_ledger_id"]) if ws.get("latest_ledger_id") else None
+        exports = self.store.list_artifacts("exports")
+        latest_feedback = next((self.store.load_artifact("exports", e["artifact_id"]) for e in exports if e["artifact_id"].startswith("fdb_")), None)
+        latest_rebalance = next((self.store.load_artifact("exports", e["artifact_id"]) for e in exports if e["artifact_id"].startswith("rbl_")), None)
+        latest_fx = next((self.store.load_artifact("exports", e["artifact_id"]) for e in exports if e["artifact_id"].startswith("fxc_")), None)
+        latest_geo = next((self.store.load_artifact("exports", e["artifact_id"]) for e in exports if e["artifact_id"].startswith("geo_")), None)
+        latest_margin = next((self.store.load_artifact("exports", e["artifact_id"]) for e in exports if e["artifact_id"].startswith("mrg_")), None)
+        latest_fatigue = next((self.store.load_artifact("exports", e["artifact_id"]) for e in exports if e["artifact_id"].startswith("ftg_")), None)
+        latest_lander = next((self.store.load_artifact("exports", e["artifact_id"]) for e in exports if e["artifact_id"].startswith("lbr_")), None)
+        latest_organic = next((self.store.load_artifact("exports", e["artifact_id"]) for e in exports if e["artifact_id"].startswith("org_")), None)
+        latest_vidovo = next((self.store.load_artifact("exports", e["artifact_id"]) for e in exports if e["artifact_id"].startswith("vbr_")), None)
+        mutations = [self.store.load_artifact("mutations", m["artifact_id"]) for m in self.store.list_artifacts("mutations")]
+        return {
+            "version": __version__,
+            "workspace_root": str(self.store.root),
+            "workspace": ws,
+            "event_chain": self.store.verify_event_chain(),
+            "mandate": mandate,
+            "audit": audit,
+            "projection": projection,
+            "plan": plan,
+            "ledger": ledger,
+            "mutations": mutations,
+            "feedback": latest_feedback,
+            "rebalance": latest_rebalance,
+            "fx_consolidation": latest_fx,
+            "geo_lift": latest_geo,
+            "margin_guard": latest_margin,
+            "fatigue": latest_fatigue,
+            "lander_brief": latest_lander,
+            "organic_sync": latest_organic,
+            "vidovo_brief": latest_vidovo,
+        }
+
+    def handle_api(self, path: str, body: Dict[str, Any]) -> Dict[str, Any]:
+        if path == "/api/probe-url":
+            res = probe_storefront_url(str(body.get("url") or ""))
+            res.pop("html_snapshot", None)
+            return res
+        if path == "/api/simulate-stockout-block":
+            ws = self.store.read_state()
+            plan = self.store.load_artifact("plans", str(ws["latest_plan_id"]))
+            oos_html = (
+                '<html><body><h1>0.2s Red OLED Flag-Lock</h1>'
+                '<script type="application/ld+json">'
+                '{"@type":"Product","sku":"APEX-PRO-BLK","offers":{"price":"229.00","priceCurrency":"USD","availability":"https://schema.org/OutOfStock"}}'
+                "</script></body></html>"
+            )
+            snaps = {arm["arm_id"]: {"http_status": 200, "html": oos_html, "final_url": arm["tagged_url"]} for arm in plan["arms"]}
+            return check_experiment_message_match(self.store, plan_id=plan["plan_id"], page_snapshots=snaps)
+        if path == "/api/rebalance":
+            rows = body.get("channel_performance") or [
+                {"channel": "meta", "current_daily_minor": 24000, "period_spend_minor": 180000, "period_gross_profit_minor": 324000, "period_new_customers": 32, "in_learning_phase": False},
+                {"channel": "google", "current_daily_minor": 16000, "period_spend_minor": 120000, "period_gross_profit_minor": 114000, "period_new_customers": 14, "in_learning_phase": False},
+                {"channel": "tiktok", "current_daily_minor": 10000, "period_spend_minor": 75000, "period_gross_profit_minor": 120000, "period_new_customers": 15, "in_learning_phase": True},
+            ]
+            return compute_cross_channel_rebalance(self.store, channel_performance=rows)
+        if path == "/api/geo-lift":
+            return evaluate_geo_holdout_incrementality(
+                self.store,
+                experiment_name=str(body.get("experiment_name") or "US_West_vs_Midwest_Meta_Holdout"),
+                channel=str(body.get("channel") or "meta"),
+                currency=str(body.get("currency") or "USD"),
+                incremental_ad_spend_minor=int(body.get("incremental_ad_spend_minor") or 800000),
+                cogs_bps=int(body.get("cogs_bps") or 3000),
+                treatment_regions=body.get("treatment_regions") or [
+                    {"region": "CA", "pre_net_revenue_minor": 1200000, "post_net_revenue_minor": 2050000},
+                    {"region": "WA", "pre_net_revenue_minor": 600000, "post_net_revenue_minor": 1080000},
+                    {"region": "TX", "pre_net_revenue_minor": 900000, "post_net_revenue_minor": 1590000},
+                ],
+                holdout_regions=body.get("holdout_regions") or [
+                    {"region": "OH", "pre_net_revenue_minor": 500000, "post_net_revenue_minor": 540000},
+                    {"region": "MI", "pre_net_revenue_minor": 480000, "post_net_revenue_minor": 510000},
+                    {"region": "IL", "pre_net_revenue_minor": 720000, "post_net_revenue_minor": 770000},
+                ],
+            )
+        if path == "/api/multi-market":
+            return consolidate_multi_market_storefronts(
+                self.store,
+                reporting_currency=str(body.get("reporting_currency") or "USD"),
+                fx_effective_date=str(body.get("fx_effective_date") or "2026-12-21"),
+                fx_rates_to_reporting=body.get("fx_rates_to_reporting") or {"EUR": 1.09, "GBP": 1.27},
+                markets=body.get("markets") or [
+                    {"market": "US", "storefront_domain": "us.apexrange.example.com", "currency": "USD", "ad_spend_minor": 1500000, "net_revenue_minor": 4200000, "gross_profit_minor": 2400000, "verified_new_customers": 240},
+                    {"market": "UK", "storefront_domain": "uk.apexrange.example.com", "currency": "GBP", "ad_spend_minor": 500000, "net_revenue_minor": 1600000, "gross_profit_minor": 920000, "verified_new_customers": 88},
+                    {"market": "EU", "storefront_domain": "eu.apexrange.example.com", "currency": "EUR", "ad_spend_minor": 600000, "net_revenue_minor": 1550000, "gross_profit_minor": 810000, "verified_new_customers": 95},
+                ],
+            )
+        if path == "/api/margin-guard":
+            return evaluate_ovo_internal_margin_guard(
+                self.store,
+                client_name=str(body.get("client_name") or "ApexRange Global"),
+                currency="USD",
+                monthly_subscription_minor=int(body.get("monthly_subscription_minor") or 500000),
+                model_and_render_cost_minor=int(body.get("model_and_render_cost_minor") or 22000),
+                weekly_human_hours=float(body.get("weekly_human_hours") or 2.5),
+                repeated_manual_tasks=int(body.get("repeated_manual_tasks") or 1),
+            )
+        if path == "/api/role-approve":
+            return record_role_approval(
+                self.store,
+                actor=str(body.get("actor") or "cfo_alice"),
+                role=str(body.get("role") or "finance"),
+                action=str(body.get("action") or "approve_rebalance"),
+                target_artifact_id=str(body.get("target_artifact_id") or "rbl_demo"),
+                note=str(body.get("note") or "Verified POAS floor and signed off via console"),
+            )
+        if path == "/api/import-audit":
+            ad_rows = import_ad_platform_export(
+                str(body.get("ad_csv") or ""), channel=str(body.get("channel") or "meta"), default_currency="USD"
+            )
+            orders = import_storefront_export(
+                str(body.get("order_csv") or ""), platform=str(body.get("storefront_platform") or "shopify"), default_currency="USD"
+            )
+            return run_signal_audit(
+                self.store,
+                currency="USD",
+                brand_terms=[t.strip() for t in str(body.get("brand_terms") or "").split(",") if t.strip()],
+                url_traces=[],
+                capi_events=[],
+                ad_rows=ad_rows,
+                storefront_orders=orders,
+            )
+        if path == "/api/export-proof":
+            out_dir = self.store.root / "exports" / "proof_bundle_latest"
+            return export_family_proof_bundle(self.store, out_dir=out_dir)
+        raise KeyError("unknown API endpoint %s" % path)
+
+    def render_report_html(self) -> str:
+        data = self.get_dashboard_payload()
+        brand = (data.get("mandate") or {}).get("brand_name") or "Cross-Border Brand"
+        return render_executive_html_report(
+            brand_name=brand,
+            audit=data.get("audit"),
+            ledger=data.get("ledger"),
+            rebalance=data.get("rebalance"),
+            geo_lift=data.get("geo_lift"),
+            margin_guard=data.get("margin_guard"),
+        )
+
+    def render_offline_csv(self) -> str:
+        ws = self.store.read_state()
+        if not ws.get("latest_plan_id"):
+            return ""
+        pack = export_offline_execution_pack(self.store, plan_id=str(ws["latest_plan_id"]))
+        return render_offline_pack_csv(pack)
+
+
+def create_server(
+    host: str = "127.0.0.1",
+    port: int = 8787,
+    workspace: Optional[str | Path] = None,
+    preload_demo: bool = True,
+) -> tuple[ThreadingHTTPServer, AdovoConsoleApp]:
+    app = AdovoConsoleApp(workspace=workspace, preload_demo=preload_demo)
+    html_bytes = (ASSETS_DIR / "console.html").read_bytes()
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, fmt: str, *args: Any) -> None:  # pragma: no cover
+            return
+
+        def _send(self, code: int, ctype: str, raw: bytes) -> None:
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(raw)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def do_GET(self) -> None:
+            if self.path in ("/", "/index.html"):
+                self._send(200, "text/html; charset=utf-8", html_bytes)
+            elif self.path == "/api/dashboard":
+                self._send(200, "application/json; charset=utf-8", json.dumps(app.get_dashboard_payload(), ensure_ascii=False).encode("utf-8"))
+            elif self.path == "/report.html":
+                self._send(200, "text/html; charset=utf-8", app.render_report_html().encode("utf-8"))
+            elif self.path == "/offline-pack.csv":
+                self._send(200, "text/csv; charset=utf-8", app.render_offline_csv().encode("utf-8"))
+            else:
+                self._send(404, "application/json; charset=utf-8", b'{"error":"not_found"}')
+
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(length) if length > 0 else b"{}"
+            try:
+                body = json.loads(raw.decode("utf-8")) if raw.strip() else {}
+                res = app.handle_api(self.path, body)
+                self._send(200, "application/json; charset=utf-8", json.dumps(res, ensure_ascii=False).encode("utf-8"))
+            except PermissionError as exc:
+                self._send(403, "application/json; charset=utf-8", json.dumps({"error": str(exc)}, ensure_ascii=False).encode("utf-8"))
+            except Exception as exc:
+                self._send(400, "application/json; charset=utf-8", json.dumps({"error": str(exc)}, ensure_ascii=False).encode("utf-8"))
+
+    server = ThreadingHTTPServer((host, port), Handler)
+    return server, app
