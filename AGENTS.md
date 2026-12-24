@@ -18,7 +18,7 @@ Do not fork behavior between the three surfaces.
 
 1. **Python 3.9–3.12 standard library only** for core code (`from __future__ import annotations`, no `match` statements, cross-platform file locks).
 2. **Zero private workstation paths** in source code, docs, or tests.
-3. **Zero cross-product direct imports** (never `import askovo`, `growovo`, `verovo`, `folovo`, `vidovo`, or `resovo`). Cross-product exchange uses JSON schemas registered in `ovo-lab/contracts/family-schemas.json` (`adovo.*` plus family `ovo.task-state/1`, `ovo.task-result/1`, `ovo.execution-usage/1`, `ovo.problem-resolution/1`, `ovo.capability-usage/1`).
+3. **Zero cross-product direct imports** (never `import askovo`, `growovo`, `verovo`, `folovo`, `vidovo`, or `resovo`). Cross-product exchange uses JSON schemas registered in `ovo-lab/contracts/family-schemas.json` (`adovo.*` plus family `ovo.task-state/1`, `ovo.task-result/1`, `ovo.execution-usage/1`, `ovo.capability-usage/1`, `ovo.proof/1`). Guard-pause notifications after an executed `PAUSED_REMOTE_ADSET` use product-local `adovo.guard-pause/1`, never the proposal-only `ovo.problem-resolution/1`.
 4. **File & MCP size limits**: Every Python module stays strictly under 800 lines (`NEW_FILE_LIMIT = 800`); MCP task profile exposes 10 tools (`<= 12` ceiling).
 5. **Canonical verdicts only**: Aggregate verdicts use `PASS / PASS_WITH_GAP / FAIL / BLOCKED / UNPROVEN / EXPIRED / NOT_APPLICABLE`; check-level verdicts use `PASS / FAIL / UNCHECKED / INDETERMINATE / EXPIRED`. Never invent `PASS_WITH_WARNING(S)`.
 6. **Integer minor currency units**: Every monetary field (`*_minor`) must be an integer in minor units (e.g., cents) paired with an explicit `currency` code. Cross-currency addition and floating-point money accumulation are forbidden.
@@ -37,3 +37,5 @@ python3 -m adovo.cli --version
 python3 -m adovo.cli demo --json
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | python3 -m adovo.mcp
 ```
+
+`tests/test_family_contract_interop.py` always checks local envelope shapes. Set `OVO_LAB_HOME` to a local `ovo-lab` checkout (or run inside Family CI) to additionally validate real demo exports with `ovo_acceptance` model, execution-usage, capability descriptor and Proof Bundle validators. Proof Bundles intentionally keep P4 external buyer acceptance `UNCHECKED` (`proof` verdict `BLOCKED`, contract validation `PASS`) until real client L3 sign-off exists.

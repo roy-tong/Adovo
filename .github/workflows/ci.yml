@@ -1,0 +1,39 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.9", "3.12"]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install package
+        run: python3 -m pip install -e .
+      - name: Unit tests
+        run: python3 -m unittest discover -s tests
+      - name: Buyer exam and MCP budgets
+        run: |
+          python3 -m adovo.cli pilot eval > pilot-eval.json
+          python3 -c "import json; d=json.load(open('pilot-eval.json')); assert d['verdict']=='PASS' and d['total_score']==100 and not d['veto_violations'], d"
+          python3 -c "from adovo.mcp import TASK_TOOL_NAMES; assert len(TASK_TOOL_NAMES) == 10"
+      - name: Clean wheel install smoke
+        run: |
+          python3 -m pip install build
+          python3 -m build --wheel --outdir dist .
+          python3 -m venv /tmp/adovo-venv
+          /tmp/adovo-venv/bin/pip install dist/adovo-*.whl
+          /tmp/adovo-venv/bin/pip check
+          cd /tmp && /tmp/adovo-venv/bin/adovo --version && /tmp/adovo-venv/bin/adovo pilot demo --out-dir /tmp/adovo-wheel-demo
