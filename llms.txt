@@ -2,7 +2,7 @@
 
 > Test what converts. Scale what pays back. / 测出真转化，放大真回款。
 
-- Product: Adovo (`v2.0.0`, engineering release)
+- Product: Adovo (`v2.0.1`, engineering release, OVO Lab family checkout / Family CI / GitHub Release preview channel)
 - Family: OVO Lab (AI-Native Professional Services)
 - Structural Gap: Paid Growth & Capital Efficiency Gap
 - Deterministic Kernel: PACE (Paid Acquisition & Conversion Engine, Python 3.9+ stdlib)

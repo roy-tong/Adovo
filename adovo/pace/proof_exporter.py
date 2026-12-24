@@ -164,7 +164,12 @@ def export_family_proof_bundle(
         "contract_id": contract_id,
         "product": "adovo",
         "generated_at": now,
-        "environment": {"adovo_version": __version__, "python": platform.python_version(), "system": platform.system()},
+        "environment": {
+            "product_version": __version__,
+            "adovo_version": __version__,
+            "python": platform.python_version(),
+            "system": platform.system(),
+        },
         "artifacts": artifacts_manifest,
         "replay": {"manifest": "replay-manifest.json", "status": "AVAILABLE", "missing": []},
         "limitations": [

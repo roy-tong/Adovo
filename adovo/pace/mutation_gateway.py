@@ -5,7 +5,7 @@ import json
 from typing import Any, Dict, List, Mapping, Optional
 
 from ..schemas import (
-    FAMILY_SCHEMA_PROBLEM_RESOLUTION,
+    SCHEMA_GUARD_PAUSE,
     SCHEMA_MUTATION_RECEIPT,
     canonical_sha256,
     make_id,
@@ -354,7 +354,7 @@ def run_circuit_breaker_tick(
             _persist_claim_update(store, str(row["claim_key"]), "paused_by_guard", remote_id, doc)
             store.save_artifact("mutations", doc["mutation_id"], doc)
             resolution = {
-                "schema": FAMILY_SCHEMA_PROBLEM_RESOLUTION,
+                "schema": SCHEMA_GUARD_PAUSE,
                 "mutation_id": doc["mutation_id"],
                 "arm_id": arm_id,
                 "remote_id": remote_id,

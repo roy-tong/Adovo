@@ -1,6 +1,9 @@
 """OVO Family contract bridges: Verovo CPAO usage, Askovo/Growovo/Folovo feedback, TaskLedger projections."""
 from __future__ import annotations
 
+import hashlib
+import json
+import re
 from typing import Any, Dict, List, Optional
 
 from ..schemas import (
@@ -97,10 +100,15 @@ def export_verovo_economics_bundle(
 
     cap_usage = {
         "schema": FAMILY_SCHEMA_CAPABILITY_USAGE,
-        "product": "adovo",
+        "at": now,
         "capability": "verovo_cpao_handoff",
-        "task_id": task_id,
-        "timestamp": now,
+        "product": "adovo",
+        "host": "adovo-pace",
+        "status": "ok",
+        "duration_ms": round(max(0.0, float(wall_seconds)) * 1000.0, 3),
+        "fallback": "",
+        "detail": "task_id=%s; ledger_id=%s" % (task_id, ledger_id),
+        "boundary": "Capability usage record is operational telemetry, not a business result.",
     }
 
     bundle = {"execution_usage": execution_usage, "media_spend": media_spend, "capability_usage": cap_usage}
@@ -178,49 +186,184 @@ def export_diagnostic_feedback(
     return doc
 
 
-def project_family_task_surfaces(store: PaceStore, *, task_id: str = "task_adovo_default") -> Dict[str, Any]:
-    """Project current workspace state to read-only ovo.task-state/1 and ovo.task-result/1 envelopes."""
-    ws = store.read_state()
-    canonical = ws["canonical_lifecycle"]
-    plan_binding = None
-    if ws.get("latest_plan_id"):
-        plan = store.load_artifact("plans", str(ws["latest_plan_id"]))
-        plan_binding = {
-            "plan_ref": "plans/%s.json" % plan["plan_id"],
-            "plan_schema": plan["schema"],
-            "plan_sha256": plan["plan_sha256"],
-            "plan_version": plan["plan_version"],
-            "step_count": len(plan.get("arms", [])),
-        }
+def _task_state_id(value: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9._:-]", "-", str(value or "").strip()).lstrip(".-:")[:80]
+    if len(cleaned) < 3:
+        cleaned = ("adovo-" + cleaned)[:80]
+    if not cleaned[0].isalnum():
+        cleaned = "a" + cleaned[1:]
+    return cleaned
 
-    status_map = {
-        "awaiting_authorization": "user_decision_required",
-        "needs_input": "user_decision_required",
-        "needs_review": "user_decision_required",
-        "paused": "blocked_external",
-        "partial": "partial_result",
-        "delivered": "completed",
-        "failed": "cannot_complete",
-        "cancelled": "cannot_complete",
+
+def project_family_task_surfaces(store: PaceStore, *, task_id: str = "task_adovo_default") -> Dict[str, Any]:
+    """Project current workspace state to schema-valid ovo.task-state/1 and ovo.task-result/1 envelopes."""
+    ws = store.read_state()
+    canonical = str(ws.get("canonical_lifecycle") or "awaiting_authorization")
+    state_task_id = _task_state_id(task_id)
+    artifact_refs: List[str] = ["workspace.json"]
+    notes: List[str] = ["adovo_lifecycle=%s" % ws.get("lifecycle", "")]
+    if ws.get("latest_plan_id"):
+        plan_rel = "plans/%s.json" % ws["latest_plan_id"]
+        if (store.root / plan_rel).is_file():
+            plan = store.load_artifact("plans", str(ws["latest_plan_id"]))
+            artifact_refs.append(plan_rel)
+            notes.append(
+                "plan=%s version=%s sha256=%s steps=%d"
+                % (
+                    plan.get("plan_id", ws["latest_plan_id"]),
+                    plan.get("plan_version", "1"),
+                    plan.get("plan_sha256", ""),
+                    len(plan.get("arms", [])),
+                )
+            )
+    for key, folder in (("latest_audit_id", "audits"), ("latest_ledger_id", "ledgers")):
+        if ws.get(key):
+            rel = "%s/%s.json" % (folder, ws[key])
+            if (store.root / rel).is_file():
+                artifact_refs.append(rel)
+
+    mandate_doc: Dict[str, Any] = {}
+    if ws.get("active_mandate_id"):
+        mandate_rel = "mandates/%s.json" % ws["active_mandate_id"]
+        if (store.root / mandate_rel).is_file():
+            mandate_doc = store.load_artifact("mandates", str(ws["active_mandate_id"]))
+            artifact_refs.append(mandate_rel)
+
+    contract_rel = next((r for r in artifact_refs if r.startswith("plans/")), "workspace.json")
+    contract_sha256 = "sha256:" + hashlib.sha256((store.root / contract_rel).read_bytes()).hexdigest()
+    last_event_hash = "sha256:" + ("0" * 64)
+    if store.events_file.is_file():
+        lines = [ln for ln in store.events_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        if lines:
+            last_event_hash = "sha256:" + str(json.loads(lines[-1]).get("hash") or ("0" * 64))
+
+    next_actor_map = {
+        "awaiting_authorization": "user",
+        "needs_input": "user",
+        "needs_review": "reviewer",
+        "paused": "user",
+        "delivered": "none",
+        "cancelled": "none",
+        "failed": "none",
     }
-    result_status = status_map.get(canonical, "in_progress")
+    reason_code_map = {
+        "awaiting_authorization": "AUTH_REQUIRED",
+        "needs_input": "INPUT_REQUIRED",
+        "needs_review": "REVIEW_REQUIRED",
+        "paused": "INPUT_REQUIRED",
+    }
+    next_action_map = {
+        "created": "Run signal audit and draft a capital Mandate",
+        "awaiting_authorization": "Review and sign the capital Mandate via Adovo CLI",
+        "ready": "Compile or review the ExperimentPlan before staging",
+        "running": "Monitor active ad sets and storefront guard telemetry",
+        "needs_input": "Resolve storefront message-match or input blockers",
+        "needs_review": "Review staged PAUSED campaign before activation",
+        "paused": "Inspect circuit-breaker guard reasons and decide resume or stop",
+        "partial": "Wait for cohort maturation and verify refund/settlement windows",
+        "delivered": "Review period proof bundle; external buyer L3 acceptance stays separate",
+        "failed": "Inspect faulted workspace state and failure artifacts",
+        "cancelled": "No further action; task was cancelled",
+    }
+    blocked_reason = reason_code_map.get(canonical, "")
 
     task_state = {
         "schema": FAMILY_SCHEMA_TASK_STATE,
-        "task_id": task_id,
-        "scenario_id": "crossborder_paid_acquisition",
+        "task_id": state_task_id,
+        "product": "adovo",
+        "contract_ref": contract_rel,
+        "contract_sha256": contract_sha256,
+        "idempotency_key": "adovo:%s:%s" % (
+            ws.get("active_mandate_id") or "no-mandate",
+            ws.get("latest_plan_id") or "no-plan",
+        ),
+        "workspace_id": store.root.name or "adovo-workspace",
         "status": canonical,
-        "plan": plan_binding,
-        "authorization_ref": ws.get("active_mandate_id"),
+        "created_at": ws.get("created_at") or ws["updated_at"],
         "updated_at": ws["updated_at"],
+        "owner": str(mandate_doc.get("signed_by") or "adovo-owner"),
+        "goal": str(
+            mandate_doc.get("goal")
+            or mandate_doc.get("objective")
+            or "Cross-border paid acquisition and storefront net-profit verification"
+        ),
+        "authorization_ref": str(ws.get("active_mandate_id") or ""),
+        "product_state_ref": "workspace.json",
+        "runs": [],
+        "checkpoints": [],
+        "events_ref": "events.jsonl",
+        "last_event_hash": last_event_hash,
+        "next_actor": next_actor_map.get(canonical, "product"),
+        "next_required_action": next_action_map.get(canonical, "Continue PACE workflow"),
+        "blocked_reason_code": blocked_reason,
+        "has_pending_external_effect": canonical == "running",
+        "artifact_refs": artifact_refs,
+        "acceptance": {"status": "pending"},
+        "notes": notes,
     }
+
+    status_map = {
+        "created": "running",
+        "ready": "running",
+        "running": "running",
+        "awaiting_authorization": "needs_decision",
+        "needs_input": "needs_decision",
+        "needs_review": "needs_decision",
+        "paused": "needs_decision",
+        "partial": "partial_result",
+        "delivered": "completed",
+        "failed": "unable_to_complete",
+        "cancelled": "unable_to_complete",
+    }
+    result_status = status_map.get(canonical, "running")
+    completed = ["Capital Mandate signed by %s" % mandate_doc["signed_by"]] if mandate_doc.get("signed_by") else []
+    if ws.get("latest_audit_id"):
+        completed.append("Signal and tracking audit completed")
+    if ws.get("latest_plan_id"):
+        completed.append("Experiment plan compiled with SHA-256 provenance")
+    if ws.get("latest_ledger_id"):
+        completed.append("Three-tier attribution reconciliation recorded")
+
+    observations = ["Adovo lifecycle=%s (canonical=%s)" % (ws.get("lifecycle"), canonical)]
+    if ws.get("latest_ledger_id") and (store.root / ("ledgers/%s.json" % ws["latest_ledger_id"])).is_file():
+        ledger = store.load_artifact("ledgers", str(ws["latest_ledger_id"]))
+        observations.append(
+            "Attribution cohort=%s verified_new_customers=%s"
+            % (ledger.get("cohort_state", "unknown"), ledger.get("summary", {}).get("total_verified_new_customers", 0))
+        )
+    observations.append("Local deterministic projection only; external client L3 acceptance is not self-certified.")
+
+    missing_conditions = []
+    if result_status != "completed":
+        missing_conditions.append({
+            "code": "lifecycle_not_delivered",
+            "detail": "Current lifecycle %s has not reached delivered; %s" % (canonical, next_action_map.get(canonical, "continue workflow")),
+            "blocking": True,
+        })
+    missing_conditions.append({
+        "code": "external_buyer_l3_acceptance",
+        "detail": "External client period acceptance must be recorded separately with named buyer evidence.",
+        "blocking": False,
+    })
+
     task_result = {
         "schema": FAMILY_SCHEMA_TASK_RESULT,
-        "task_id": task_id,
+        "task_id": str(task_id),
         "product": "adovo",
         "status": result_status,
-        "user_decision_required": result_status == "user_decision_required",
-        "summary": "Adovo lifecycle=%s (canonical=%s)" % (ws["lifecycle"], canonical),
-        "updated_at": ws["updated_at"],
+        "completed": completed,
+        "observations": observations,
+        "evidence_refs": artifact_refs,
+        "missing_conditions": missing_conditions,
+        "next_actions": [
+            {
+                "kind": "command",
+                "description": next_action_map.get(canonical, "Continue PACE workflow"),
+                "requires_user": result_status == "needs_decision",
+                "command": "adovo next --json",
+            }
+        ],
+        "user_decision_required": result_status == "needs_decision",
+        "resume_ref": "workspace.json",
     }
     return {"task_state": task_state, "task_result": task_result}
