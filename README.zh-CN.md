@@ -7,7 +7,7 @@
 
 *边界：覆盖公众号、小红书、抖音、视频号、B 站、Meta、Instagram、Google、YouTube、TikTok、X 的投流方法论与策略生成，以及 v2.0「80 分 AI 专业投手」老板 5 步通关流程（`adovo pilot` / `/pilot`）、账号长期记忆与老板纠偏账本、自动化 10 题盲测体检、追踪断链与水分审计、实时独立站在线探针、反折叠创意实验矩阵、商品页库存与承诺对齐门禁、受控 `PAUSED` 草稿推送网关、跨渠道预算调仓、多国多币种汇总、地域增量实验（Geo-Holdout）、多角色审批、财务级 `ovo.proof/1` 核验包与本地浏览器交互体验台（`adovo serve`：`/`、`/workbench`、`/pilot`）。当前工程版本 `v2.0.0`（L1/L2 验证通过；真实外部客户账期 L3 商业验收推进中）。*
 
-[OVO Lab 统一官网](https://roy-tong.github.io/ovo/) · [English](README.md) · [产品架构正本](../01-AI资料/族级文档/研发交付/OVO-Adovo-跨境付费增长与独立站转化核验方案-v1-20261221.md)
+[OVO Lab 统一官网](https://roy-tong.github.io/ovo/) · [English](README.md) · [OVO Lab 共享契约](https://github.com/roy-tong/ovo-lab) · [平台投流手册](docs/multichannel-paid-media-playbooks.md)
 
 **关注进展：** [X @elliwoodtong](https://x.com/elliwoodtong) · [加入 OVO Lab Discord](https://discord.gg/UqrM8MCXb)
 

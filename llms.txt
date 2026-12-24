@@ -2,7 +2,7 @@
 
 > Test what converts. Scale what pays back. / 测出真转化，放大真回款。
 
-- Product: Adovo (`v1.0.1`, engineering preview)
+- Product: Adovo (`v2.0.0`, engineering release)
 - Family: OVO Lab (AI-Native Professional Services)
 - Structural Gap: Paid Growth & Capital Efficiency Gap
 - Deterministic Kernel: PACE (Paid Acquisition & Conversion Engine, Python 3.9+ stdlib)
@@ -18,5 +18,6 @@
   5. `AdMutationGateway` (`adovo.mutation-receipt/1`): Claim-key WAL idempotency, forced `PAUSED` creation, independent readback verification, 20% learning-phase budget ratchet, and automated stop-loss/stockout circuit breaker.
   6. `AttributionLedger` (`adovo.attribution-ledger/1`): Three-tier attribution (`platform_*`, `observed_*`, `verified_*`) measuring `NC-CAC`, `NC-ROAS`, `POAS`, and `MER`, bridging to Verovo `CPAO`.
   7. `ChannelStrategy`: Objective-specific playbooks, destination and asset compatibility checks, budget-fragmentation guard, exact integer-minor portfolio allocation, and channel-aware experiment/offline-pack integration. Guide: `docs/multichannel-paid-media-playbooks.md`.
-  8. `Extended Workflow`: `adovo ops --op ...` and existing MCP tools' `op` route to `adovo/ops.py` covering capability profiles, strategy versions, 3-scenario comparison, native packs/receipts, rights, OutcomeEvent ledgers, strategy learning, creative baselines, attribution profiles, incrementality and marginal rebalance. Read-only API connectors cover Instagram, YouTube, X, Douyin, Tencent, Xiaohongshu and Bilibili (`adovo connector`). Console workbench: `/workbench`. Roadmap and execution status: `docs/multichannel-product-roadmap-20261224.md` and `docs/multichannel-development-execution-20261224.md`.
+  8. `Boss 5-Step WeChat MP Pilot`: `adovo pilot` and Console `/pilot` cover G1–G4 intake gates, account memory and human override ledger, operator cards, daily decision briefs, override memory and a 10-case buyer QA exam; MCP dispatches `adovo_next.pilot_op` and cannot self-sign. Engineering L1/L2 verified; real Tencent ad-account API writes and L3 customer results remain external gates.
+  9. `Extended Workflow`: `adovo ops --op ...` and existing MCP tools' `op` route to `adovo/ops.py` covering capability profiles, strategy versions, 3-scenario comparison, native packs/receipts, rights, OutcomeEvent ledgers, strategy learning, creative baselines, attribution profiles, incrementality and marginal rebalance. Read-only API connectors cover Instagram, YouTube, X, Douyin, Tencent, Xiaohongshu and Bilibili (`adovo connector`). Console workbench: `/workbench`. Roadmap and execution status: `docs/multichannel-product-roadmap-20261224.md` and `docs/multichannel-development-execution-20261224.md`.
 - Social: X https://x.com/elliwoodtong | Discord https://discord.gg/UqrM8MCXb

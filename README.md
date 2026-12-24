@@ -6,7 +6,7 @@ Open-source AI paid acquisition, independent storefront conversion verification,
 
 *Scope: CN + global channel playbooks for WeChat Official Accounts, Xiaohongshu, Douyin, WeChat Channels, Bilibili, Meta, Instagram, Google, YouTube, TikTok and X; 80-point AI Media Buyer Boss 5-Step Walkthrough (`adovo pilot` / `/pilot`), account memory & override ledger, automated 10-case QA exam, tracking & waste audit, live storefront URL/stockout probe, orthogonal pain-driven creative experiments, controlled `PAUSED`-first staging & circuit breaker, cross-channel POAS rebalancing, multi-market FX consolidation, Geo-Holdout incrementality, RBAC approvals, `ovo.proof/1` financial proof bundles, and local interactive browser console (`adovo serve` with `/`, `/workbench`, and `/pilot`). Engineering release `v2.0.0` (L1/L2 verified; external live client L3 validation pending).*
 
-[OVO Lab unified website](https://roy-tong.github.io/ovo/en.html) · [简体中文](README.zh-CN.md) · [Architecture & Family Spec](../01-AI资料/族级文档/研发交付/OVO-Adovo-跨境付费增长与独立站转化核验方案-v1-20261221.md)
+[OVO Lab unified website](https://roy-tong.github.io/ovo/en.html) · [简体中文](README.zh-CN.md) · [OVO Lab shared contracts & governance](https://github.com/roy-tong/ovo-lab) · [Channel playbooks](docs/multichannel-paid-media-playbooks.md)
 
 **Follow the build:** [X @elliwoodtong](https://x.com/elliwoodtong) · [Join the OVO Lab Discord](https://discord.gg/UqrM8MCXb)
 
