@@ -10,7 +10,8 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # ubuntu-latest has rolled to 26.04, where Python 3.9 is unavailable.
+    runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
       matrix:
