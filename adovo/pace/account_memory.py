@@ -81,6 +81,7 @@ def load_or_init_account_memory(
         "redlines": [],
         "channel_preferences": {},
         "historical_ads": [],
+        "creative_dna_summary": {},
         "lessons": [],
         "override_ids": [],
         "created_at": now,
@@ -141,6 +142,8 @@ def update_account_memory(
         doc["channel_preferences"] = cp
     if isinstance(updates.get("historical_ads"), Sequence) and not isinstance(updates["historical_ads"], (str, bytes)):
         doc["historical_ads"] = list(doc.get("historical_ads") or []) + list(updates["historical_ads"])
+    if isinstance(updates.get("creative_dna_summary"), Mapping):
+        doc["creative_dna_summary"] = dict(updates["creative_dna_summary"])
 
     doc["updated_at"] = utc_now_iso()
     store.save_artifact("memory", doc["memory_key"], doc)
@@ -278,6 +281,7 @@ def summarize_memory_for_plan(store: PaceStore, *, account_id: str = "default") 
         "baselines": doc.get("baselines", {}),
         "banned_claims": doc.get("banned_claims", []),
         "redlines": doc.get("redlines", []),
+        "creative_dna_summary": doc.get("creative_dna_summary", {}),
         "recent_lessons": (doc.get("lessons") or [])[-5:],
         "recent_overrides": overrides,
     }

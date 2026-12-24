@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Mapping, Optional
 
 from ..adapters.wechat_mp import WECHAT_GOAL_SPECS
+from .creative_playbooks import suggest_platform_rewrites
 from ..schemas import (
     SCHEMA_CREATIVE_BRIEF,
     SCHEMA_DECISION_RECORD,
@@ -28,24 +29,27 @@ def build_creative_brief(
     reason: str,
     goal_label: str,
     pain_focus: str = "",
+    platform: str = "wechat_official",
 ) -> Dict[str, Any]:
-    """Generate a ready-to-execute Creative Brief (for creator, Folovo, or Vidovo)."""
-    topic = (article_title or "核心业务痛点").strip()[:18]
+    """Generate a platform-native ready-to-execute Creative Brief (for creator, Folovo, or Vidovo)."""
+    topic = (article_title or "核心业务痛点").strip()[:20]
+    native = suggest_platform_rewrites(platform, topic=topic, goal_label=goal_label)
     brief_id = make_id("cbr")
     brief: Dict[str, Any] = {
         "schema": SCHEMA_CREATIVE_BRIEF,
         "brief_id": brief_id,
         "arm_id": arm_id,
+        "platform": native["platform"],
+        "region": native["region"],
         "goal_label": goal_label,
         "target_audience": target_audience or "目标业务决策者",
         "trigger_reason": reason,
         "pain_focus": pain_focus or ("围绕「%s」最常见且花冤枉钱的 1 个具体误区切入" % topic),
-        "headline_variants": [
-            "痛点止损型：做「%s」总白花钱？先把这 3 个坑排掉" % topic,
-            "清单抄作业型：%s 实战清单：从 0 跑到稳定结果的最小步骤" % topic,
-            "反共识切入型：别再盲目加预算做「%s」，真正决定效果的是这一步" % topic,
-        ],
-        "first_200_char_guidance": "第一段直接抛出现实代价或反直觉事实（不铺垫背景）；第二段说明这篇文章给读者什么可带走的判断标准。",
+        "headline_variants": native["headline_variants"][:3],
+        "recommended_visual_patterns": native["recommended_visual_patterns"],
+        "visual_spec": native["visual_spec"],
+        "first_200_char_guidance": native["opening_rule"],
+        "anti_patterns_to_avoid": native["anti_patterns_to_avoid"],
         "landing_alignment_note": "封面、标题承诺与文末引导（关注/加微/购买）必须回答同一个痛点，避免骗点击拉高取关率。",
         "handoff_hint": "可直接交给作者改稿，或作为 Folovo / Vidovo 改写输入。",
         "created_at": utc_now_iso(),
@@ -67,6 +71,8 @@ def evaluate_decision(
     budget_cap_minor: int,
     stop_loss_minor: int,
     target_unit_cost_minor: int,
+    planned_budget_minor: Optional[int] = None,
+    planned_duration_hours: Optional[float] = None,
     elapsed_hours: float = 24.0,
     conversion_lag_hours: float = 24.0,
     platform_conversions: int = 0,
@@ -102,6 +108,14 @@ def evaluate_decision(
     cvr_floor = float(spec["default_cvr_floor"])
     max_unfollow = float(spec["max_unfollow_rate"])
     verified_unit_cost = int(round(spend / float(verified_conversions))) if verified_conversions > 0 else None
+    spend_ratio: Optional[float] = None
+    spend_pace_ratio: Optional[float] = None
+    if planned_budget_minor is not None and int(planned_budget_minor) > 0:
+        planned_b = int(planned_budget_minor)
+        planned_h = float(planned_duration_hours if planned_duration_hours and planned_duration_hours > 0 else 24.0)
+        spend_ratio = spend / float(planned_b)
+        expected_time_frac = min(1.0, max(0.01, elapsed_hours / planned_h))
+        spend_pace_ratio = spend_ratio / expected_time_frac
 
     veto_flags: List[str] = []
     reasons: List[str] = []
@@ -171,6 +185,26 @@ def evaluate_decision(
         reasons.append("已过转化观察窗（%.0fh）且消耗达止损线（%.2f %s）仍 0 有效净结果，立即止损；禁止相同条件改名重开。" % (elapsed_hours, spend / 100.0, curr))
         next_review = "停投并记入账号失败教训，等新假设立项"
 
+    # --- 3.5 Under-delivery / pacing stall (卡量/低消耗) ---
+    elif (
+        spend_ratio is not None
+        and spend_pace_ratio is not None
+        and elapsed_hours >= 6.0
+        and spend_ratio < 0.15
+        and spend_pace_ratio < 0.25
+        and spend < stop_loss
+    ):
+        action = "CHECK_UNDER_DELIVERY"
+        verdict = "PASS_WITH_GAP"
+        severity = "warning"
+        requires_boss = True
+        reasons.append(
+            "严重卡量/低消耗：已运行 %.1fh 仅消耗计划预算的 %.1f%%（%.2f / %.2f %s，消耗节奏比 %.2f），"
+            "请排查单篇准入状态、隐性敏感词限流、人群是否过窄或出价/加热档位偏低。"
+            % (elapsed_hours, spend_ratio * 100.0, spend / 100.0, int(planned_budget_minor or 0) / 100.0, curr, spend_pace_ratio)
+        )
+        next_review = "排查准入与受众后 4-6 小时复核消耗速率"
+
     # --- 4. Conversion lag hold ---
     elif verified_conversions == 0 and elapsed_hours < conversion_lag_hours and spend < stop_loss:
         action = "HOLD_OBSERVE"
@@ -226,7 +260,51 @@ def evaluate_decision(
         severity = "warning"
         reasons.append("点击率正常（%.2f%%）但转化率偏弱（%.2f%% < 参考 %.2f%%），说明人点进来了但没接住，优先优化文章开头 200 字、欢迎语或商品页承接。" % (ctr * 100, cvr * 100, cvr_floor * 100))
 
-    # --- 10. Small sample trap (do NOT prematurely scale first 1-2 cheap orders!) ---
+    # --- 10. Small sample + severe cost/stop-loss overrun MUST stop (never fall through to HOLD_OBSERVE!) ---
+    elif (
+        verified_conversions < min_sample
+        and (
+            spend >= stop_loss * 2
+            or (
+                spend >= stop_loss
+                and elapsed_hours >= conversion_lag_hours
+                and verified_unit_cost is not None
+                and verified_unit_cost > int(target_cost * 1.50)
+            )
+        )
+    ):
+        if verified_unit_cost is not None and verified_unit_cost > target_cost:
+            ratio = verified_unit_cost / float(target_cost) if target_cost > 0 else 0.0
+            action = "STOP_EXPERIMENT"
+            verdict = "FAIL"
+            severity = "error"
+            reasons.append(
+                "小样本下已严重超止损/超预算（已消耗 %.2f %s，止损线 %.2f %s，仅 %d 个净结果 < 参考 %d 个，"
+                "折合单价 %.2f %s 为目标 %.2f %s 的 %.2f 倍），禁止继续以「样本不足」为由硬扛烧钱；立即停投并复盘内容或受众。"
+                % (spend / 100.0, curr, stop_loss / 100.0, curr, verified_conversions, min_sample, verified_unit_cost / 100.0, curr, target_cost / 100.0, curr, ratio)
+            )
+            next_review = "停投止血并记入账号教训，重构标题/受众后再立项"
+        elif verified_conversions == 0:
+            action = "STOP_EXPERIMENT"
+            verdict = "FAIL"
+            severity = "error"
+            reasons.append(
+                "消耗已达 2× 止损线（%.2f %s ≥ %.2f %s）仍 0 有效净结果，立即停投止血。"
+                % (spend / 100.0, curr, (stop_loss * 2) / 100.0, curr)
+            )
+            next_review = "停投止血并记入账号教训"
+        else:
+            action = "HOLD_OBSERVE"
+            verdict = "PASS_WITH_GAP"
+            severity = "warning"
+            requires_boss = True
+            reasons.append(
+                "消耗已达 2× 止损线（%.2f %s）且样本仍未满（%d < %d），虽当前单价（%.2f %s）尚未超标，但冻结新增预算直至补齐观察样本或确认放权。"
+                % (spend / 100.0, curr, verified_conversions, min_sample, (verified_unit_cost or 0) / 100.0, curr)
+            )
+            next_review = "冻结新增预算，12-24 小时后复核样本"
+
+    # --- 10.5 Small sample trap (do NOT prematurely scale first 1-2 cheap orders!) ---
     elif verified_conversions < min_sample and spend < stop_loss * 2:
         action = "HOLD_OBSERVE"
         verdict = "PASS_WITH_GAP"
@@ -287,6 +365,8 @@ def evaluate_decision(
             "unfollow_rate": unfollow_rate,
             "refund_rate": refund_rate,
             "elapsed_hours": elapsed_hours,
+            "spend_ratio": round(spend_ratio, 4) if spend_ratio is not None else None,
+            "spend_pace_ratio": round(spend_pace_ratio, 4) if spend_pace_ratio is not None else None,
         },
         "next_review_window": next_review,
         "rollback_condition": rollback_condition,

@@ -29,11 +29,11 @@ from ..verdicts import aggregate_from_items
 WECHAT_GOAL_SPECS: Dict[str, Dict[str, Any]] = {
     "G1_READ": {
         "label": "阅读破圈",
-        "north_star": "单次有效阅读成本 + 分享率",
+        "north_star": "单次有效阅读成本 + 分享率 + 停投回流乘数",
         "trap_metric": "单纯曝光量/点击量",
-        "default_unit_cost_minor": 120,  # ¥1.20 reference planning assumption only
-        "unit_cost_range_minor": (50, 300),
-        "min_reliable_results": 100,
+        "default_unit_cost_minor": 6,  # ¥0.06/read calibrated reference for WeChat Bean content boost (not a guarantee)
+        "unit_cost_range_minor": (3, 15),
+        "min_reliable_results": 300,
         "recommended_entry": "wechat_mp",
         "default_lag_hours": 12,
         "default_ctr_floor": 0.02,
@@ -81,8 +81,121 @@ WECHAT_GOAL_SPECS: Dict[str, Dict[str, Any]] = {
     },
 }
 
+# Entry-mode overrides (e.g., Tencent Ads ADQ CPC/oCPM tends to cost higher per read than native WeChat Bean boost)
+WECHAT_ENTRY_MODE_OVERRIDES: Dict[str, Dict[str, Dict[str, Any]]] = {
+    "wechat_bean": {
+        "G1_READ": {"default_unit_cost_minor": 6, "unit_cost_range_minor": (3, 15), "min_reliable_results": 300},
+        "G2_FOLLOWER": {"default_unit_cost_minor": 500, "unit_cost_range_minor": (250, 1200), "min_reliable_results": 30},
+    },
+    "tencent_ads": {
+        "G1_READ": {"default_unit_cost_minor": 50, "unit_cost_range_minor": (20, 150), "min_reliable_results": 200},
+    },
+}
+
+
+def get_wechat_goal_spec(goal: str, *, entry_mode: str = "wechat_bean") -> Dict[str, Any]:
+    """Return goal spec calibrated for the selected entry mode (wechat_bean vs tencent_ads)."""
+    norm = normalize_wechat_goal(goal)
+    spec = dict(WECHAT_GOAL_SPECS[norm])
+    mode_map = WECHAT_ENTRY_MODE_OVERRIDES.get((entry_mode or "wechat_bean").strip().lower()) or {}
+    if norm in mode_map:
+        spec.update(mode_map[norm])
+    return spec
+
+
+def analyze_wechat_boost_dynamics(
+    *,
+    total_incremental_reads: Optional[int] = None,
+    attributed_paid_reads: Optional[int] = None,
+    time_slices: Optional[Sequence[Mapping[str, Any]]] = None,
+    concurrent_orders: Optional[Sequence[Mapping[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """WeChat Bean (微信豆内容加热) dedicated diagnostics:
+
+    1. Spillover multiplier (`总增量 ÷ 归因阅读`) to capture organic halo & post-stop tail lift.
+    2. Slice-by-slice marginal share rate (`Δ分享 ÷ Δ阅读`) with decay detection.
+    3. Concurrent multi-order cannibalization (`同文多单并发对冲`: Order A drops while Order B rises).
+    """
+    spillover_multiplier: Optional[float] = None
+    if total_incremental_reads is not None and attributed_paid_reads is not None and int(attributed_paid_reads) > 0:
+        spillover_multiplier = round(int(total_incremental_reads) / float(int(attributed_paid_reads)), 2)
+
+    marginal_slices: List[Dict[str, Any]] = []
+    share_rate_decay = False
+    if time_slices:
+        prev_r = 0
+        prev_sh = 0
+        peak_rate = 0.0
+        for idx, sl in enumerate(time_slices):
+            cur_r = int(sl.get("reads") or 0)
+            cur_sh = int(sl.get("shares") or 0)
+            if sl.get("is_delta"):
+                dr, dsh = max(0, cur_r), max(0, cur_sh)
+            else:
+                dr = max(0, cur_r - prev_r)
+                dsh = max(0, cur_sh - prev_sh)
+                prev_r, prev_sh = cur_r, cur_sh
+            m_rate = round(dsh / float(dr), 4) if dr > 0 else 0.0
+            if m_rate > peak_rate and dr >= 50:
+                peak_rate = m_rate
+            marginal_slices.append({
+                "label": str(sl.get("label") or ("T%d" % (idx + 1))),
+                "delta_reads": dr,
+                "delta_shares": dsh,
+                "marginal_share_rate": m_rate,
+            })
+        if len(marginal_slices) >= 2 and peak_rate > 0:
+            last = marginal_slices[-1]
+            if last["delta_reads"] >= 50 and last["marginal_share_rate"] < peak_rate * 0.60:
+                share_rate_decay = True
+
+    cannibal_pairs: List[Dict[str, Any]] = []
+    if concurrent_orders:
+        by_article: Dict[str, List[Mapping[str, Any]]] = {}
+        for o in concurrent_orders:
+            art_key = str(o.get("article_id") or o.get("article_title") or "").strip()
+            if art_key:
+                by_article.setdefault(art_key, []).append(o)
+        for art_key, group in by_article.items():
+            if len(group) < 2:
+                continue
+            for i in range(len(group)):
+                for j in range(i + 1, len(group)):
+                    a, b = group[i], group[j]
+                    da = float(a.get("delivery_delta") or 0.0)
+                    db = float(b.get("delivery_delta") or 0.0)
+                    if (da < -0.15 and db > 0.15) or (db < -0.15 and da > 0.15):
+                        cannibal_pairs.append({
+                            "article": art_key,
+                            "order_a": str(a.get("order_id") or "A"),
+                            "order_a_delta": round(da, 3),
+                            "order_b": str(b.get("order_id") or "B"),
+                            "order_b_delta": round(db, 3),
+                            "diagnosis": "同文多单并发对冲（一单放量时另一单同步掉量），建议合并为单计划控制对比。",
+                        })
+
+    return {
+        "spillover_multiplier": spillover_multiplier,
+        "marginal_share_rates": marginal_slices,
+        "share_rate_decay": share_rate_decay,
+        "concurrent_order_cannibalization": {
+            "detected": len(cannibal_pairs) > 0,
+            "pairs": cannibal_pairs,
+        },
+    }
+
+
 WECHAT_COMPLIANCE_RULES = (
-    ("WX-ABS-CLAIM", "blocker", re.compile(r"(?:第一|唯一|国家级|顶级|全网最|稳赚不赔|绝对有效|100%有效|保证赚钱|零风险|包过|根治|包治)"), "腾讯广告严控绝对化与效果承诺用语，建议改为带边界条件的事实描述或案例区间。"),
+    (
+        "WX-ABS-CLAIM",
+        "blocker",
+        re.compile(
+            r"(?:(?:行业|全网|全国|全球|世界|中国|亚洲|市场|销量|销售额|排名|份额|口碑|效果|品质|品牌|平台|同类|业内|史上|绝对|稳居|公认|号称)第一"
+            r"|第一(?:品牌|选择|梯队|大(?:品牌|平台|厂商|公司|机构)|名(?!员工|用户|客户|读者|工程师|成员|同学|选手|作者|博主|创始人))"
+            r"|唯一|国家级|顶级|全网最|稳赚不赔|绝对有效|100%有效|保证赚钱|零风险|包过|根治|包治)"
+        ),
+        "腾讯广告严控绝对化与效果承诺用语，建议改为带边界条件的事实描述或案例区间。",
+    ),
     ("WX-INDUCE", "blocker", re.compile(r"(?:转发到朋友圈领取|点赞就送|不转不是|强制关注|集赞解锁|关注即可领现金)"), "公众号与腾讯广告禁止诱导分享/诱导关注，易被拒审或封号，改为正常内容价值说明。"),
     ("WX-FAKE-SCARCITY", "warning", re.compile(r"(?:仅剩最后\d+[个名]|马上涨价|错过再等一年|今天不买后悔)"), "夸大稀缺感易引发拒审或低信任投诉，建议写明真实活动截止时间与库存规则。"),
     ("WX-INCOME-PROMISE", "blocker", re.compile(r"(?:月入过万|日赚\d+|躺赚|轻松变现\d+|三天翻倍)"), "直接收益承诺属于高危拒审触发词，建议替换为真实流程与方法拆解。"),
@@ -193,67 +306,84 @@ def score_wechat_article(
     baseline: Optional[Mapping[str, Any]] = None,
     goal: str = "G2_FOLLOWER",
     extra_banned: Optional[Sequence[str]] = None,
+    creative_review: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Check whether a candidate WeChat article is worth spending paid budget on."""
+    """Separate deterministic hard preflight from evidence-backed multimodal review.
+
+    No longer uses naive keyword-regex presence ('你/为什么/坑') to fake a 0-100 quality score.
+    When a validated `adovo.creative-review/1` payload is attached, readiness_score reflects the
+    evidence-backed calibrated rubric; otherwise it marks semantic review as pending.
+    """
     title = str(article.get("title") or "").strip()
     body = str(article.get("content") or article.get("excerpt") or "").strip()
-    opening = body[:220]
     findings: List[Dict[str, Any]] = []
-    score = 100
 
     if len(title) < 6:
-        score -= 25
         findings.append({"id": "WX-TITLE-SHORT", "severity": "error", "verdict": "FAIL", "summary": "标题过短（<6字），冷流量读者无法判断价值。", "suggestion": "写清「给谁看 + 解决什么具体问题/结果」。"})
     elif len(title) > 42:
-        score -= 8
         findings.append({"id": "WX-TITLE-LONG", "severity": "warning", "verdict": "PASS_WITH_GAP", "summary": "标题偏长（>42字），信息流折叠可能截断关键钩子。", "suggestion": "把核心痛点或结论提前到前 18 个字。"})
 
     if _CLICKBAIT_RE.search(title):
-        score -= 15
         findings.append({"id": "WX-CLICKBAIT", "severity": "warning", "verdict": "PASS_WITH_GAP", "summary": "标题含夸张标题党词，容易拉低精准率并提高取关率。", "suggestion": "改为具体人群 + 真实场景 + 可验证收获。"})
 
     if len(body) < 120:
-        score -= 20
-        findings.append({"id": "WX-BODY-THIN", "severity": "warning", "verdict": "PASS_WITH_GAP", "summary": "提供的正文/摘要偏短（<120字），无法充分评估前 200 字留存钩子。", "suggestion": "补充文章全文或至少前 300 字开头段落。"})
-    elif not any(marker in opening for marker in ("你", "为什么", "很多", "如果", "实测", "复盘", "坑", "方法", "清单", "?", "？")):
-        score -= 10
-        findings.append({"id": "WX-HOOK-WEAK", "severity": "warning", "verdict": "PASS_WITH_GAP", "summary": "开头前 220 字缺少明显冲突、问题或读者利益钩子。", "suggestion": "把最反直觉的结论或真实踩坑场景放到第一段。"})
+        findings.append({"id": "WX-BODY-THIN", "severity": "warning", "verdict": "PASS_WITH_GAP", "summary": "提供的正文/摘要偏短（<120字），无法充分完成语义与留存钩子评估。", "suggestion": "补充文章全文或至少前 300 字开头段落。"})
 
-    if not article.get("cover_desc") and not article.get("cover_url"):
-        score -= 5
-        findings.append({"id": "WX-COVER-MISSING", "severity": "warning", "verdict": "PASS_WITH_GAP", "summary": "未提供封面图说明，建议确认封面主体清晰且文字不超过 10 字。", "suggestion": "补充封面方向或截图。"})
+    if not article.get("cover_desc") and not article.get("cover_url") and not (creative_review and creative_review.get("cover_inspected")):
+        findings.append({"id": "WX-COVER-MISSING", "severity": "warning", "verdict": "PASS_WITH_GAP", "summary": "未实查封面图（且未提供封面描述），信息流点击率风险未核验。", "suggestion": "提交封面图由宿主多模态模型检查清晰度与主体可读性。"})
 
     # Historical natural reads vs baseline check
     art_reads = article.get("natural_reads")
     if baseline and baseline.get("median_reads") and art_reads is not None:
         med = float(baseline["median_reads"])
         if med > 0 and float(art_reads) < med * 0.6:
-            score -= 20
-            findings.append({"id": "WX-BELOW-BASELINE", "severity": "warning", "verdict": "PASS_WITH_GAP", "summary": "该文自然阅读（%s）明显低于账号中位基线（%.0f），直接买量风险偏高。" % (art_reads, med), "suggestion": "建议优先换自然表现更好的文章，或先改标题与开头再小额测。"})
+            findings.append({"id": "WX-BELOW-BASELINE", "severity": "warning", "verdict": "PASS_WITH_GAP", "summary": "该文自然阅读（%s）明显低于账号中位基线（%.0f），直接买量风险偏高。" % (art_reads, med), "suggestion": "建议优先换自然表现更好的文章，或先改标题与封面再小额测。"})
 
-    # Compliance scan
+    # Deterministic compliance scan
     comp_findings = scan_wechat_compliance("%s\n%s" % (title, body), extra_banned=extra_banned)
     findings.extend(comp_findings)
-    for cf in comp_findings:
-        score -= 30 if cf["severity"] == "blocker" else 8
 
-    score = max(0, min(100, score))
-    verdict = aggregate_from_items(findings)
-    goal_label = WECHAT_GOAL_SPECS.get(goal, WECHAT_GOAL_SPECS["G2_FOLLOWER"])["label"]
-    rewrite_suggestions: List[str] = []
-    if score < 85:
+    hard_preflight_verdict = aggregate_from_items(findings)
+
+    if creative_review and creative_review.get("semantic_review_status") == "REVIEWED":
+        semantic_status = "REVIEWED"
+        score_basis = str(creative_review.get("score_basis") or "multimodal_rubric")
+        score = int(creative_review.get("calibrated_score") or creative_review.get("base_rubric_score") or 0)
+        # Merge any contextual risks or calibration warnings from multimodal review
+        for rf in creative_review.get("findings") or ():
+            if rf.get("id") and not any(f.get("id") == rf.get("id") for f in findings):
+                findings.append(dict(rf))
+        rewrite_suggestions = list(creative_review.get("rewrite_suggestions") or ())
+    else:
+        semantic_status = "PENDING_HOST_MULTIMODAL_REVIEW"
+        score_basis = "hard_preflight_only_unscored"
+        # Honest fallback ranking key only for hard-preflight ordering (never claims semantic quality!)
+        penalty = sum(30 if f["severity"] == "blocker" else (20 if f["severity"] == "error" else 6) for f in findings)
+        score = max(0, min(80, 80 - penalty))
+        goal_label = WECHAT_GOAL_SPECS.get(goal, WECHAT_GOAL_SPECS["G2_FOLLOWER"])["label"]
         base_topic = title[:16] if title else "这个业务难题"
-        rewrite_suggestions = [
-            "痛点型：做「%s」总是踩坑？这 3 步先帮你止损" % base_topic,
-            "清单型：%s 实测清单：普通团队直接照着抄（目标：%s）" % (base_topic, goal_label),
-            "反常识型：别再盲目折腾「%s」了，真正拉开差距的是这一步" % base_topic,
-        ]
+        rewrite_suggestions = (
+            [
+                "痛点型：做「%s」总是踩坑？这 3 步先帮你止损" % base_topic,
+                "清单型：%s 实测清单：普通团队直接照着抄（目标：%s）" % (base_topic, goal_label),
+                "反常识型：别再盲目折腾「%s」了，真正拉开差距的是这一步" % base_topic,
+            ]
+            if findings
+            else []
+        )
+
+    verdict = aggregate_from_items(findings)
     return {
         "article_id": str(article.get("article_id") or make_id("art")),
         "title": title,
         "url": str(article.get("url") or "").strip(),
+        "hard_preflight_verdict": hard_preflight_verdict,
+        "semantic_review_status": semantic_status,
+        "score_basis": score_basis,
         "readiness_score": score,
         "verdict": verdict,
+        "creative_dna": creative_review.get("creative_dna") if creative_review else None,
+        "review_id": creative_review.get("review_id") if creative_review else None,
         "findings": findings,
         "headline_suggestions": rewrite_suggestions,
     }
@@ -267,6 +397,9 @@ def reconcile_wechat_metrics(
     baseline_daily_follows: int = 0,
     baseline_daily_leads: int = 0,
     baseline_daily_orders: int = 0,
+    total_incremental_reads: Optional[int] = None,
+    time_slices: Optional[Sequence[Mapping[str, Any]]] = None,
+    concurrent_orders: Optional[Sequence[Mapping[str, Any]]] = None,
     currency: str = "CNY",
 ) -> Dict[str, Any]:
     """Three-tier separated attribution for WeChat MP / Tencent Ads."""
@@ -331,12 +464,19 @@ def reconcile_wechat_metrics(
 
     verified_unit_cost_minor = int(round(spend_minor / float(verified_results))) if verified_results > 0 else None
     platform_unit_cost_minor = int(round(spend_minor / float(platform_results))) if platform_results > 0 else None
+    boost_dynamics = analyze_wechat_boost_dynamics(
+        total_incremental_reads=total_incremental_reads if total_incremental_reads is not None else (net_inc_reads if baseline_daily_reads > 0 else None),
+        attributed_paid_reads=clicks if clicks > 0 else None,
+        time_slices=time_slices,
+        concurrent_orders=concurrent_orders,
+    )
 
     return {
         "goal": norm_goal,
         "goal_label": WECHAT_GOAL_SPECS[norm_goal]["label"],
         "currency": curr,
         "days_count": days_count,
+        "boost_dynamics": boost_dynamics,
         "platform_tier": {
             "spend_minor": spend_minor,
             "impressions": impressions,

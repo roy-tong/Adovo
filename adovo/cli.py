@@ -27,6 +27,15 @@ from .pace.attribution_ledger import reconcile_three_tier_ledger
 from .pace.channel_catalog import OBJECTIVES, list_playbooks
 from .pace.channel_strategy import build_portfolio_strategy, build_scenario_comparison, get_channel_playbook
 from .ops import ALL_OPS, execute_operation
+from .pace.creative_intelligence import (
+    build_review_rubric,
+    check_creative_dna_diversity,
+    diagnose_creative_funnel,
+    get_creative_dna_leaderboard,
+    record_creative_dna_outcome,
+    validate_and_store_creative_review,
+)
+from .pace.creative_playbooks import get_creative_playbook, list_creative_playbooks
 from .pace.cross_channel import apply_approved_rebalance, compute_cross_channel_rebalance
 from .pace.experiment_ir import compile_experiment_plan
 from .pace.family_bridge import (
@@ -61,6 +70,7 @@ from .pace.pilot_workflow import (
     run_wechat_pilot_demo,
     submit_pilot_step,
     summarize_memory_for_plan,
+    sync_wechat_datacube_and_brief,
 )
 from .pace.proof_exporter import export_family_proof_bundle
 from .pace.rbac_approval import record_role_approval
@@ -262,8 +272,29 @@ def build_parser() -> argparse.ArgumentParser:
     p_povr.add_argument("--by", required=True)
     pil_sub.add_parser("memory", help="Inspect longitudinal account memory & boss overrides")
     pil_sub.add_parser("eval", help="Run automated 10-case blind media-buyer QA exam")
+    p_psync = pil_sub.add_parser("sync-datacube", help="Pull T+1 WeChat Official Account datacube data, merge Bean spend, and emit DailyBrief")
+    p_psync.add_argument("--begin-date", required=True)
+    p_psync.add_argument("--end-date", required=True)
+    p_psync.add_argument("--hourly-date", default="")
+    p_psync.add_argument("--spend-input", default="")
     p_pdem = pil_sub.add_parser("demo", help="Run zero-network WeChat MP 5-step walkthrough demo")
     p_pdem.add_argument("--out-dir", default="")
+
+    p_cre = sub.add_parser("creative", help="4-layer Multimodal Creative Intelligence (rubric, review, DNA anti-collapse, funnel diagnosis, leaderboard)")
+    cre_sub = p_cre.add_subparsers(dest="creative_op", required=True)
+    p_crub = cre_sub.add_parser("rubric", help="Print structured multimodal review rubric & DNA axes for host LLM/VLM")
+    p_crub.add_argument("--platform", default="wechat_official")
+    p_crev = cre_sub.add_parser("review", help="Validate & calibrate a structured multimodal creative review JSON")
+    p_crev.add_argument("--input", required=True)
+    p_cdiv = cre_sub.add_parser("diversity", help="Check conceptual 5-axis Creative DNA anti-collapse across a batch JSON")
+    p_cdiv.add_argument("--input", required=True)
+    p_cdig = cre_sub.add_parser("diagnose", help="Run funnel-segmented creative diagnosis (Hook/Hold/CTR/Share/Throttle)")
+    p_cdig.add_argument("--input", required=True)
+    p_cldb = cre_sub.add_parser("leaderboard", help="Show account Creative DNA win-rate & throttling leaderboard")
+    p_cldb.add_argument("--account-id", default="default")
+    p_cpb = cre_sub.add_parser("playbook", help="Inspect CN vs GLOBAL viral good-image & good-copy playbooks")
+    p_cpb.add_argument("--platform", default="")
+    p_cpb.add_argument("--region", choices=("", "CN", "GLOBAL"), default="")
     return parser
 
 
@@ -604,10 +635,54 @@ def main(argv: Optional[List[str]] = None) -> int:
         if args.pilot_op == "memory":
             _emit(summarize_memory_for_plan(store))
             return 0
+        if args.pilot_op == "sync-datacube":
+            spend_rows = []
+            if args.spend_input:
+                raw_sp = Path(args.spend_input).expanduser().read_text(encoding="utf-8-sig")
+                if args.spend_input.lower().endswith(".csv"):
+                    spend_rows = parse_wechat_metrics_csv(raw_sp)
+                else:
+                    loaded = json.loads(raw_sp)
+                    spend_rows = loaded.get("rows", []) if isinstance(loaded, dict) else loaded
+            _emit(sync_wechat_datacube_and_brief(
+                store,
+                begin_date=args.begin_date,
+                end_date=args.end_date,
+                include_hourly_date=args.hourly_date,
+                spend_rows=spend_rows,
+            ))
+            return 0
         if args.pilot_op == "eval":
             rep = run_10_case_buyer_exam(persist_store=store)
             _emit(rep)
             return 0 if rep["verdict"] == "PASS" else 1
+    if args.cmd == "creative":
+        if args.creative_op == "rubric":
+            _emit(build_review_rubric(args.platform, account_context=get_creative_dna_leaderboard(store)))
+            return 0
+        if args.creative_op == "review":
+            res = validate_and_store_creative_review(store, **_load_json_file(args.input))
+            _emit(res)
+            return 0 if res["verdict"] in ("PASS", "PASS_WITH_GAP") else 1
+        if args.creative_op == "diversity":
+            data = _load_json_file(args.input)
+            items = data.get("creatives") if isinstance(data, dict) else data
+            res = check_creative_dna_diversity(items or [])
+            _emit(res)
+            return 0 if res["verdict"] in ("PASS", "PASS_WITH_GAP") else 1
+        if args.creative_op == "diagnose":
+            res = diagnose_creative_funnel(store, **_load_json_file(args.input))
+            _emit(res)
+            return 0 if res["verdict"] in ("PASS", "PASS_WITH_GAP") else 1
+        if args.creative_op == "leaderboard":
+            _emit(get_creative_dna_leaderboard(store, account_id=args.account_id))
+            return 0
+        if args.creative_op == "playbook":
+            if args.platform:
+                _emit(get_creative_playbook(args.platform))
+            else:
+                _emit(list_creative_playbooks(args.region))
+            return 0
     return 1
 
 

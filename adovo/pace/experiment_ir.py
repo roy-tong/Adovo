@@ -186,6 +186,7 @@ def compile_experiment_plan(
                 "daily_budget_minor": daily_budget,
                 "stop_loss_minor": stop_loss,
                 "vidovo_render_ref": str(raw.get("vidovo_render_ref") or ""),
+                "creative_dna": dict(raw["creative_dna"]) if isinstance(raw.get("creative_dna"), Mapping) else None,
             }
         )
 
@@ -212,14 +213,23 @@ def compile_experiment_plan(
             text_1 = "%s %s %s" % (a1["hook_headline"], a1["first_3s_script"], a1["primary_copy"])
             text_2 = "%s %s %s" % (a2["hook_headline"], a2["first_3s_script"], a2["primary_copy"])
             sim = jaccard_similarity(text_1, text_2)
-            if same_axes or sim > similarity_ceiling:
+            dna_collision = False
+            if isinstance(a1.get("creative_dna"), Mapping) and isinstance(a2.get("creative_dna"), Mapping):
+                shared_dna = [
+                    k for k in ("audience_hook", "pain_angle", "narrative_type", "visual_format", "cta_pattern")
+                    if str(a1["creative_dna"].get(k) or "").strip().lower()
+                    and str(a1["creative_dna"].get(k) or "").strip().lower() == str(a2["creative_dna"].get(k) or "").strip().lower()
+                ]
+                dna_collision = len(shared_dna) >= 4
+            if same_axes or sim > similarity_ceiling or dna_collision:
                 errors += 1
                 findings.append(
                     {
                         "id": "EXP-ERR-ANDROMEDA-COLLAPSE-%s-%s" % (a1["arm_id"], a2["arm_id"]),
                         "severity": "error",
                         "similarity": round(sim, 4),
-                        "summary": "Arms %s and %s share identical axes or high text similarity (%.2f > %.2f); platforms may treat them as duplicate concepts."
+                        "dna_collision": dna_collision,
+                        "summary": "Arms %s and %s share identical axes, high text similarity (%.2f > %.2f), or conceptual DNA collision; platforms may collapse them."
                         % (a1["arm_id"], a2["arm_id"], sim, similarity_ceiling),
                     }
                 )

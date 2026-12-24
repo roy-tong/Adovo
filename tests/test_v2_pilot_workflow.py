@@ -228,6 +228,163 @@ class TestV2PilotWorkflow(unittest.TestCase):
         res_eval = app.handle_api("/api/pilot/eval", {})
         self.assertEqual("PASS", res_eval["verdict"])
 
+    def test_v201_four_real_world_wechat_bean_blind_spots_fixed(self) -> None:
+        from adovo.adapters.wechat_mp import (
+            analyze_wechat_boost_dynamics,
+            get_wechat_goal_spec,
+        )
+
+        # 1. Small sample + >=2x stop_loss + 2.47x cost overrun MUST STOP (never HOLD_OBSERVE!)
+        d_overrun = evaluate_decision(
+            self.store,
+            goal="G2_FOLLOWER",
+            spend_minor=9885,          # ¥98.85
+            budget_cap_minor=20000,
+            stop_loss_minor=4500,      # ¥45.00 -> 2x = ¥90.00
+            target_unit_cost_minor=500,  # ¥5.00 -> actual ¥12.36 (2.47x!)
+            platform_conversions=9,
+            verified_conversions=8,
+            min_reliable_results=30,
+            elapsed_hours=24,
+            persist=False,
+        )
+        self.assertEqual("STOP_EXPERIMENT", d_overrun["action"])
+        self.assertEqual("FAIL", d_overrun["verdict"])
+        self.assertIn("2.47", "".join(d_overrun["reasons"]))
+
+        # Also catch milder overrun: >=1x stop_loss + >1.5x target + elapsed >= lag
+        d_mild = evaluate_decision(
+            self.store,
+            goal="G2_FOLLOWER",
+            spend_minor=5000,
+            budget_cap_minor=20000,
+            stop_loss_minor=4500,
+            target_unit_cost_minor=500,
+            platform_conversions=6,
+            verified_conversions=6,    # ¥8.33 = 1.67x target
+            min_reliable_results=30,
+            elapsed_hours=24,
+            conversion_lag_hours=24,
+            persist=False,
+        )
+        self.assertEqual("STOP_EXPERIMENT", d_mild["action"])
+
+        # 2. Under-delivery / 卡量 (20.5h only spent 3% of budget; 13.1h only spent 2.8%)
+        d_stall_1 = evaluate_decision(
+            self.store,
+            goal="G1_READ",
+            spend_minor=300,           # 3% of ¥100
+            planned_budget_minor=10000,
+            planned_duration_hours=24.0,
+            budget_cap_minor=10000,
+            stop_loss_minor=3000,
+            target_unit_cost_minor=6,
+            elapsed_hours=20.5,
+            verified_conversions=0,
+            persist=False,
+        )
+        self.assertEqual("CHECK_UNDER_DELIVERY", d_stall_1["action"])
+        self.assertTrue(d_stall_1["requires_boss_decision"])
+        self.assertIn("卡量", "".join(d_stall_1["reasons"]))
+
+        d_stall_2 = evaluate_decision(
+            self.store,
+            goal="G1_READ",
+            spend_minor=280,           # 2.8% of ¥100
+            planned_budget_minor=10000,
+            planned_duration_hours=24.0,
+            budget_cap_minor=10000,
+            stop_loss_minor=3000,
+            target_unit_cost_minor=6,
+            elapsed_hours=13.1,
+            verified_conversions=0,
+            persist=False,
+        )
+        self.assertEqual("CHECK_UNDER_DELIVERY", d_stall_2["action"])
+
+        # 3. WeChat Bean defaults & 3 boost dynamics metrics
+        g1_bean = get_wechat_goal_spec("G1_READ", entry_mode="wechat_bean")
+        self.assertEqual(6, g1_bean["default_unit_cost_minor"])  # ¥0.06/read
+        self.assertEqual((3, 15), g1_bean["unit_cost_range_minor"])
+        g1_adq = get_wechat_goal_spec("G1_READ", entry_mode="tencent_ads")
+        self.assertGreater(g1_adq["default_unit_cost_minor"], g1_bean["default_unit_cost_minor"])
+
+        dyn = analyze_wechat_boost_dynamics(
+            total_incremental_reads=1800,
+            attributed_paid_reads=1000,
+            time_slices=[
+                {"label": "0-4h", "reads": 500, "shares": 40},
+                {"label": "4-12h", "reads": 1000, "shares": 50},  # Δr=500, Δs=10 -> 0.02 vs peak 0.08
+            ],
+            concurrent_orders=[
+                {"article_id": "art_byte", "order_id": "A", "delivery_delta": -0.35},
+                {"article_id": "art_byte", "order_id": "B", "delivery_delta": 0.42},
+            ],
+        )
+        self.assertEqual(1.8, dyn["spillover_multiplier"])
+        self.assertTrue(dyn["share_rate_decay"])
+        self.assertEqual(2, len(dyn["marginal_share_rates"]))
+        self.assertTrue(dyn["concurrent_order_cannibalization"]["detected"])
+        self.assertEqual(1, len(dyn["concurrent_order_cannibalization"]["pairs"]))
+
+        # Also verify reconcile_wechat_metrics carries boost_dynamics
+        rec = reconcile_wechat_metrics(
+            [{"spend_minor": 6000, "impressions": 15000, "clicks": 1000, "reads": 1000, "shares": 50}],
+            goal="G1_READ",
+            total_incremental_reads=1500,
+            currency="CNY",
+        )
+        self.assertEqual(1.5, rec["boost_dynamics"]["spillover_multiplier"])
+
+        # 4. Explore audience mode in IntakeGate allows personal accounts in exploration
+        s1_explore = submit_pilot_step(
+            PaceStore(self.ws / "explore_ws"),
+            step=1,
+            payload={
+                "goal": "G1_READ",
+                "audience_mode": "explore",
+                "target_audience": "",
+                "total_budget_minor": 10000,  # ¥100
+                "daily_cap_minor": 5000,
+                "auto_suggest_unit_cost": True,
+                "currency": "CNY",
+            },
+        )
+        self.assertTrue(s1_explore["check"]["passed"])
+        self.assertEqual("PASS_WITH_GAP", s1_explore["check"]["verdict"])
+        self.assertEqual("explore", s1_explore["pilot"]["steps"]["1"]["submission"]["audience_mode"])
+        self.assertEqual(6, s1_explore["pilot"]["steps"]["1"]["submission"]["target_unit_cost_minor"])
+
+        # Targeted mode with vague audience still FAILs cleanly
+        s1_vague = submit_pilot_step(
+            PaceStore(self.ws / "vague_ws"),
+            step=1,
+            payload={
+                "goal": "G1_READ",
+                "target_audience": "大家",
+                "total_budget_minor": 10000,
+                "daily_cap_minor": 5000,
+                "currency": "CNY",
+            },
+        )
+        self.assertFalse(s1_vague["check"]["passed"])
+
+        # 5. Ordinary Chinese ordinals with "第一" must NOT trigger WX-ABS-CLAIM false positive
+        for benign in (
+            "第一层问题是认知对齐，第一个问题先看目标。",
+            "第一版产品先跑通最小闭环，第一步做验证。",
+            "第一天上线后第一时间复盘，这是第一次测试。",
+            "用第一性原理拆解，招募第一名员工前先算账。",
+            "公司最大的第一大痛点是缺少反馈闭环。",
+        ):
+            hits = scan_wechat_compliance(benign)
+            self.assertEqual([], [h for h in hits if h["id"] == "WX-ABS-CLAIM"], msg=f"False positive on: {benign}")
+
+        # Real superlative "第一" claims MUST still be blocked
+        for bad in ("行业第一品牌", "全网第一", "销量第一", "排名第一", "全国第一", "拿到第一名", "绝对第一"):
+            hits = scan_wechat_compliance(bad)
+            self.assertTrue(any(h["id"] == "WX-ABS-CLAIM" for h in hits), msg=f"Missed real claim: {bad}")
+
 
 if __name__ == "__main__":
     unittest.main()

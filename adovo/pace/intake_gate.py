@@ -29,6 +29,7 @@ from ..schemas import (
 from ..store import PaceStore
 from ..verdicts import aggregate_from_items, is_passing
 from .account_memory import load_or_init_account_memory, summarize_memory_for_plan, update_account_memory
+from .creative_intelligence import check_creative_dna_diversity, validate_and_store_creative_review
 
 PILOT_STATE_ID = "current_pilot"
 PILOT_CONFIRM_PHRASE = "APPROVE_ADOVO_PILOT"
@@ -124,9 +125,30 @@ def _check_step_1(store: PaceStore, pilot: Dict[str, Any], payload: Mapping[str,
         gaps.append({"field": "secondary_goals", "issue": "同时追求多个目标会干扰出价与验收", "fix": "建议首轮仅保留 1 个主目标判胜负，其余只作辅助观察。"})
 
     audience = str(payload.get("target_audience") or "").strip()
-    if len(audience) < 6:
+    raw_mode = str(payload.get("audience_mode") or "").strip().lower()
+    explore_markers = ("探索", "待测试", "泛投", "不确定", "反测", "explore")
+    is_explore = (
+        raw_mode == "explore"
+        or bool(payload.get("explore_audience"))
+        or any(m in audience.lower() for m in explore_markers)
+    )
+    audience_mode = "explore" if is_explore else "targeted"
+    if audience_mode == "explore":
+        if not audience:
+            audience = "探索期（小额泛投反测真实读者画像）"
+        checks.append({
+            "id": "S1-AUDIENCE",
+            "severity": "warning",
+            "verdict": "PASS_WITH_GAP",
+            "summary": "探索期受众模式：%s（允许小额投流反测真实读者，下轮再收窄受众）" % audience,
+        })
+    elif len(audience) < 6:
         checks.append({"id": "S1-AUDIENCE", "severity": "error", "verdict": "FAIL", "summary": "目标读者描述过于宽泛或缺失"})
-        gaps.append({"field": "target_audience", "issue": "未写清具体想吸引谁", "fix": "用一句话写清人群角色 + 场景（例：有海外独立站、月投流 1-5 万美元的跨境品牌创始人）。"})
+        gaps.append({
+            "field": "target_audience",
+            "issue": "未写清具体想吸引谁",
+            "fix": "用一句话写清人群角色 + 场景；若是个人号探索期想先小额反测读者，请设置 audience_mode='explore'。",
+        })
     else:
         checks.append({"id": "S1-AUDIENCE", "severity": "ok", "verdict": "PASS", "summary": "目标读者明确：%s" % audience})
 
@@ -208,6 +230,7 @@ def _check_step_1(store: PaceStore, pilot: Dict[str, Any], payload: Mapping[str,
         "goal": norm_goal,
         "goal_label": WECHAT_GOAL_SPECS[norm_goal]["label"] if norm_goal else "",
         "object_type": object_type,
+        "audience_mode": audience_mode,
         "target_audience": audience,
         "currency": currency,
         "total_budget_minor": total_minor,
@@ -277,17 +300,39 @@ def _check_step_2(store: PaceStore, pilot: Dict[str, Any], payload: Mapping[str,
         gaps.append({"field": "candidates", "issue": "没有待推标的物", "fix": "请至少提供 1 篇（建议 1-3 篇）候选文章的标题与正文/开头。"})
     else:
         for art in candidates[:5]:
-            sc = score_wechat_article(art, baseline=baseline, goal=s1["goal"], extra_banned=s1.get("redlines"))
+            attached_review = None
+            raw_rev = art.get("creative_review")
+            if isinstance(raw_rev, Mapping) and raw_rev.get("dimension_scores") and raw_rev.get("creative_dna"):
+                attached_review = validate_and_store_creative_review(
+                    store,
+                    account_id=pilot["account_id"],
+                    creative_id=str(art.get("article_id") or ""),
+                    platform="wechat_official",
+                    title=str(art.get("title") or ""),
+                    body=str(art.get("content") or art.get("excerpt") or ""),
+                    dimension_scores=raw_rev["dimension_scores"],
+                    creative_dna=raw_rev["creative_dna"],
+                    contextual_risks=raw_rev.get("contextual_risks"),
+                    rewrite_suggestions=raw_rev.get("rewrite_suggestions"),
+                    cover_inspected=bool(raw_rev.get("cover_inspected", False)),
+                    cover_width=raw_rev.get("cover_width"),
+                    cover_height=raw_rev.get("cover_height"),
+                    extra_banned=s1.get("redlines"),
+                )
+            sc = score_wechat_article(art, baseline=baseline, goal=s1["goal"], extra_banned=s1.get("redlines"), creative_review=attached_review)
             scored_candidates.append(sc)
+        dna_div = check_creative_dna_diversity(scored_candidates)
+        if dna_div["collision_count"] > 0:
+            checks.append({"id": "S2-DNA-COLLISION", "severity": "warning", "verdict": "PASS_WITH_GAP", "summary": "检测到 %d 组候选文章创意 DNA 高度同质，建议拉开钩子或叙事结构差异。" % dna_div["collision_count"]})
         best = max(scored_candidates, key=lambda x: x["readiness_score"])
         passable = [c for c in scored_candidates if c["verdict"] in ("PASS", "PASS_WITH_GAP")]
         if not passable:
             checks.append({"id": "S2-CANDIDATES", "severity": "blocker", "verdict": "BLOCKED", "summary": "所有候选文章均存在硬性阻断或标题/合规硬伤"})
             gaps.append({"field": "candidates", "issue": "无可用候选文章", "fix": "请按单篇诊断建议修复违规词或重写标题后重交。"})
         elif best["readiness_score"] < 70:
-            checks.append({"id": "S2-CANDIDATES", "severity": "warning", "verdict": "PASS_WITH_GAP", "summary": "最佳候选得分偏低（%d/100），建议先按改写建议优化标题或开头再开投" % best["readiness_score"]})
+            checks.append({"id": "S2-CANDIDATES", "severity": "warning", "verdict": "PASS_WITH_GAP", "summary": "最佳候选得分偏低（%d/100，口径：%s），建议先按改写建议优化后再开投" % (best["readiness_score"], best["score_basis"])})
         else:
-            checks.append({"id": "S2-CANDIDATES", "severity": "ok", "verdict": "PASS", "summary": "已筛选 %d 篇候选，最佳《%s》（%d/100）" % (len(scored_candidates), best["title"], best["readiness_score"])})
+            checks.append({"id": "S2-CANDIDATES", "severity": "ok", "verdict": "PASS", "summary": "已筛选 %d 篇候选，最佳《%s》（%d/100，口径：%s）" % (len(scored_candidates), best["title"], best["readiness_score"], best["score_basis"])})
 
     goal_spec = WECHAT_GOAL_SPECS[s1["goal"]]
     pref = s1.get("channel_preference")

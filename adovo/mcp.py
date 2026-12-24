@@ -23,6 +23,14 @@ from .pace.angle_projection import project_from_askovo_reasoning, sync_upstream_
 from .pace.attribution_ledger import reconcile_three_tier_ledger
 from .pace.channel_catalog import list_playbooks
 from .pace.channel_strategy import build_portfolio_strategy, get_channel_playbook
+from .pace.creative_intelligence import (
+    build_review_rubric,
+    check_creative_dna_diversity,
+    diagnose_creative_funnel,
+    get_creative_dna_leaderboard,
+    validate_and_store_creative_review,
+)
+from .pace.creative_playbooks import get_creative_playbook, list_creative_playbooks
 from .pace.cross_channel import apply_approved_rebalance, compute_cross_channel_rebalance
 from .pace.experiment_ir import compile_experiment_plan
 from .ops import ALL_OPS, execute_operation
@@ -87,7 +95,7 @@ ALL_MCP_TOOLS: List[Dict[str, Any]] = [
                 "workspace": {"type": "string"},
                 "pilot_op": {
                     "type": "string",
-                    "enum": ["status", "submit", "plan", "approve", "guide", "ingest", "brief", "override", "memory", "eval"],
+                    "enum": ["status", "submit", "plan", "approve", "guide", "ingest", "brief", "override", "memory", "eval", "creative_rubric", "creative_review", "creative_diversity", "creative_diagnose", "creative_leaderboard", "creative_playbook"],
                 },
                 "step": {"type": "integer"},
                 "payload": {"type": "object"},
@@ -306,6 +314,20 @@ def dispatch_tool_call(name: str, arguments: Dict[str, Any], *, profile: Optiona
             return summarize_memory_for_plan(store)
         if pilot_op == "eval":
             return run_10_case_buyer_exam(persist_store=store)
+        if pilot_op == "creative_rubric":
+            return build_review_rubric(str(payload.get("platform") or "wechat_official"), account_context=get_creative_dna_leaderboard(store))
+        if pilot_op == "creative_review":
+            return validate_and_store_creative_review(store, **payload)
+        if pilot_op == "creative_diversity":
+            return check_creative_dna_diversity(payload.get("creatives") or [])
+        if pilot_op == "creative_diagnose":
+            return diagnose_creative_funnel(store, **payload)
+        if pilot_op == "creative_leaderboard":
+            return get_creative_dna_leaderboard(store, account_id=str(payload.get("account_id") or "default"))
+        if pilot_op == "creative_playbook":
+            if payload.get("platform"):
+                return get_creative_playbook(str(payload["platform"]))
+            return list_creative_playbooks(str(payload.get("region") or ""))
         raise ValueError("unsupported pilot_op %r" % pilot_op)
     if name == "adovo_draft_mandate":
         if arguments.get("attempt_self_sign"):

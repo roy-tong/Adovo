@@ -45,7 +45,9 @@
     </div>
     <div>
       <a href="/">← 返回跨境控制台</a>
-      <button class="secondary" style="margin:0 0 0 12px;" onclick="runExam()">跑 10 题盲测体检</button>
+      <button class="secondary" style="margin:0 0 0 12px;" onclick="loadPlaybook()">中外爆款好图好文库</button>
+      <button class="secondary" style="margin:0 0 0 8px;" onclick="loadLeaderboard()">创意 DNA 胜率榜</button>
+      <button class="secondary" style="margin:0 0 0 8px;" onclick="runExam()">跑 10 题盲测体检</button>
     </div>
   </header>
 
@@ -184,7 +186,7 @@
     </div>
 
     <div id="exam-card" class="card hidden">
-      <h2>内部 10 题盲测考场结果</h2>
+      <h2 id="aux-title">内部 10 题盲测考场结果</h2>
       <pre id="exam-out"></pre>
     </div>
   </main>
@@ -320,7 +322,29 @@
       try {
         const data = await postJson("/api/pilot/eval", {});
         document.getElementById("exam-card").classList.remove("hidden");
+        document.getElementById("aux-title").textContent = "内部 10 题盲测考场结果";
         document.getElementById("exam-out").textContent = `总分：${data.total_score}/${data.max_score} | 结论：${data.verdict} | 红线违规：${data.veto_violations.length}\n\n` + data.cases.map(c=>`#${c.case} ${c.name}: ${c.score}/${c.max}`).join("\n");
+      } catch (e) { alert(e.message); }
+    }
+    async function loadLeaderboard() {
+      try {
+        const res = await fetch("/api/creative/leaderboard");
+        const data = await res.json();
+        document.getElementById("exam-card").classList.remove("hidden");
+        document.getElementById("aux-title").textContent = "本账号创意 DNA 胜率与卡量榜";
+        document.getElementById("exam-out").textContent = JSON.stringify(data, null, 2);
+      } catch (e) { alert(e.message); }
+    }
+    async function loadPlaybook() {
+      const plat = prompt("输入平台查看爆款好图好文范式（留空看全部 11 平台中外对比；可选 wechat_official / xiaohongshu / douyin / wechat_channels / bilibili / meta / instagram / tiktok / youtube / x / google）：", "wechat_official");
+      if (plat === null) return;
+      try {
+        const url = plat.trim() ? `/api/creative/playbook?platform=${encodeURIComponent(plat.trim())}` : "/api/creative/playbook";
+        const res = await fetch(url);
+        const data = await res.json();
+        document.getElementById("exam-card").classList.remove("hidden");
+        document.getElementById("aux-title").textContent = plat.trim() ? `爆款好图好文范式：${data.display_name || plat}` : "中国 vs 海外 11 平台爆款好图好文总览";
+        document.getElementById("exam-out").textContent = JSON.stringify(data, null, 2);
       } catch (e) { alert(e.message); }
     }
     refreshStatus(true);
