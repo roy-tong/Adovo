@@ -10,6 +10,23 @@ from ..schemas import make_id, utc_now_iso
 
 HttpTransport = Callable[[str, str, Dict[str, str], Optional[bytes], float], tuple[int, str]]
 FORBIDDEN_READ_PATH_TOKENS = ("/create", "/update", "/delete", "/mutate", "status/update", "budget/update", "/pause", "/activate")
+ALLOWED_WECHAT_DATACUBE_PATHS = (
+    "datacube/getusersummary",
+    "datacube/getusercumulate",
+    "datacube/getuserread",
+    "datacube/getuserreadhour",
+    "datacube/getusershare",
+    "datacube/getusersharehour",
+    "datacube/getarticletotal",
+    "datacube/getarticlesummary",
+)
+
+
+def _is_allowed_read_post(path: str) -> bool:
+    clean = path.lstrip("/").lower()
+    if path.endswith("/search") or path.endswith(":search") or "/report" in path or path.endswith("query"):
+        return True
+    return clean in ALLOWED_WECHAT_DATACUBE_PATHS
 
 
 def decimal_to_minor(value: Any) -> int:
@@ -43,7 +60,7 @@ class ReadOnlyHttpClient:
         lowered = path.lower()
         if any(token in lowered for token in FORBIDDEN_READ_PATH_TOKENS):
             raise PermissionError("mutation-like path is forbidden for a read connector: %s" % path)
-        if upper == "POST" and not (path.endswith("/search") or path.endswith(":search") or "/report" in path or path.endswith("query")):
+        if upper == "POST" and not _is_allowed_read_post(path):
             raise PermissionError("POST on a read connector is allowed only for report/search query endpoints: %s" % path)
         url = self.base_url + "/" + path.lstrip("/")
         if params:

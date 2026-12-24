@@ -9,8 +9,9 @@ from .douyin_read import DouyinReadConnector
 from .tencent_read import TencentAdsReadConnector
 from .xiaohongshu_read import XiaohongshuReadConnector
 from .bilibili_read import BilibiliReadConnector
+from .wechat_datacube_read import WeChatDataCubeReadConnector
 
-PROVIDERS = ("instagram", "youtube", "x", "douyin", "tencent", "xiaohongshu", "bilibili")
+PROVIDERS = ("instagram", "youtube", "x", "douyin", "tencent", "xiaohongshu", "bilibili", "wechat_datacube")
 
 
 def run_connector_read(provider: str, *, account_id: str, op: str, params: Optional[Dict[str, Any]] = None, transport: Any = None) -> Any:
@@ -42,4 +43,24 @@ def run_connector_read(provider: str, *, account_id: str, op: str, params: Optio
         return XiaohongshuReadConnector(advertiser_id=account_id, transport=transport).fetch_report(**args)
     if p == "bilibili":
         return BilibiliReadConnector(account_id=account_id, transport=transport).fetch_report(**args)
+    if p == "wechat_datacube":
+        client = WeChatDataCubeReadConnector(transport=transport)
+        op_name = (op or "daily_bundle").strip().lower()
+        if op_name == "user_summary":
+            return client.fetch_user_summary(**args)
+        if op_name == "user_cumulate":
+            return client.fetch_user_cumulate(**args)
+        if op_name == "user_read":
+            return client.fetch_user_read(**args)
+        if op_name == "user_read_hour":
+            return client.fetch_user_read_hour(**args)
+        if op_name == "user_share":
+            return client.fetch_user_share(**args)
+        if op_name == "user_share_hour":
+            return client.fetch_user_share_hour(**args)
+        if op_name == "article_total":
+            return client.fetch_article_total(**args)
+        if op_name == "article_summary":
+            return client.fetch_article_summary(**args)
+        return client.fetch_daily_snapshot_bundle(**args)
     raise ValueError("unsupported read provider %r (allowed: %s)" % (provider, ", ".join(PROVIDERS)))

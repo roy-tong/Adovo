@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Mapping, Sequence
 
 from ..verdicts import aggregate_checks
 
-METRICS = ("impressions", "reach", "skips", "watch_seconds", "shares", "saves", "comments", "clicks", "spend_minor", "orders", "followers")
+METRICS = ("impressions", "reach", "views_3s", "thruplays", "skips", "watch_seconds", "shares", "saves", "comments", "clicks", "spend_minor", "orders", "followers")
 
 
 def _metrics(rows: Sequence[Mapping[str, Any]]) -> Dict[str, float]:
@@ -17,8 +17,12 @@ def _metrics(rows: Sequence[Mapping[str, Any]]) -> Dict[str, float]:
     spend = total["spend_minor"] or 0.0
     orders = total["orders"] or 0.0
     skips = total["skips"] or 0.0
+    views_3s = total["views_3s"] or 0.0
+    thruplays = total["thruplays"] or 0.0
     return {
         **total,
+        "hook_rate_3s": round(views_3s / impressions, 5) if views_3s else None,
+        "hold_rate": round(thruplays / views_3s, 5) if (views_3s and thruplays) else None,
         "skip_rate": round(skips / impressions, 5),
         "avg_watch_seconds": round(total["watch_seconds"] / max(1.0, total["reach"]), 3),
         "share_rate": round(total["shares"] / reach, 5),
@@ -51,9 +55,16 @@ def diagnose_creative_window(
             return 0.0
         return round((c - b) / float(b), 4)
 
-    changes = {k: rel(k) for k in ("impressions", "reach", "skip_rate", "share_rate", "save_rate", "ctr", "cvr", "cpa_minor", "clicks", "orders")}
+    changes = {k: rel(k) for k in ("impressions", "reach", "hook_rate_3s", "hold_rate", "skip_rate", "share_rate", "save_rate", "ctr", "cvr", "cpa_minor", "clicks", "orders")}
     findings: List[Dict[str, str]] = []
     th = abs(float(relative_change_threshold))
+    if current.get("hook_rate_3s") is not None and base.get("hook_rate_3s") is not None and changes["hook_rate_3s"] <= -0.20:
+        findings.append({"type": "early_hook_fatigue", "detail": "3-second Hook Rate dropped >=20% vs baseline (leading indicator 3-5 days ahead of CPA rise); prepare fresh opening hooks."})
+    if current.get("hook_rate_3s") is not None and current.get("hold_rate") is not None:
+        if current["hook_rate_3s"] >= 0.25 and current["hold_rate"] < 0.20:
+            findings.append({"type": "high_hook_low_hold", "detail": "Strong 3s hook but weak mid-video hold; rewrite middle proof and pacing rather than replacing the opening."})
+        elif current["hook_rate_3s"] < 0.20 and current["hold_rate"] >= 0.30:
+            findings.append({"type": "low_hook_high_hold", "detail": "Strong body retention buried by a weak first 3 seconds; recut only the opening hook."})
     if changes["skip_rate"] > th or (changes["ctr"] < -th and changes["cvr"] >= -th):
         findings.append({"type": "creative_opening_or_fatigue", "detail": "Relative skip rise or CTR drop suggests testing a new concept rather than only editing bids."})
     if changes["cvr"] < -th and abs(changes["ctr"]) <= th:

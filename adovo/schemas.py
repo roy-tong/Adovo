@@ -44,6 +44,10 @@ SCHEMA_DECISION_RECORD = "adovo.decision-record/1"
 SCHEMA_DAILY_BRIEF = "adovo.daily-brief/1"
 SCHEMA_CREATIVE_BRIEF = "adovo.creative-brief/1"
 SCHEMA_BUYER_EXAM = "adovo.buyer-exam/1"
+SCHEMA_CREATIVE_REVIEW = "adovo.creative-review/1"
+SCHEMA_CREATIVE_DNA_LEDGER = "adovo.creative-dna-ledger/1"
+SCHEMA_FUNNEL_CREATIVE_DIAG = "adovo.funnel-creative-diagnosis/1"
+SCHEMA_CREATIVE_PLAYBOOK = "adovo.creative-playbook/1"
 
 # Family-level schema URIs emitted by family_bridge & proof_exporter
 FAMILY_SCHEMA_TASK_STATE = "ovo.task-state/1"

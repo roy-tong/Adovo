@@ -11,6 +11,7 @@ ACTION_LABELS_ZH = {
     "STOP_EXPERIMENT": "停止该组实验（触发止损）",
     "FREEZE_AND_CHECK_TRACKING": "冻结扩量，排查数据回传",
     "HOLD_OBSERVE": "按兵不动，继续观察",
+    "CHECK_UNDER_DELIVERY": "排查卡量/低消耗（检查准入与人群）",
     "HOLD_OR_ROLLBACK": "停止继续加量并回调增量",
     "PAUSE_SCALE_NARROW_AUDIENCE": "暂停扩量，收窄人群",
     "RECONCILE_INFLATION": "核验水分，按净结果重算",

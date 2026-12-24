@@ -9,6 +9,10 @@ from ..adapters.wechat_mp import (
     parse_wechat_metrics_csv,
     reconcile_wechat_metrics,
 )
+from ..adapters.wechat_datacube_read import (
+    WeChatDataCubeReadConnector,
+    merge_datacube_with_bean_spend,
+)
 from ..store import PaceStore
 from .account_memory import record_boss_override, summarize_memory_for_plan
 from .buyer_exam import run_10_case_buyer_exam
@@ -29,7 +33,12 @@ def ingest_pilot_metrics_and_brief(
     *,
     rows: Sequence[Mapping[str, Any]],
     cumulative_spend_minor: Optional[int] = None,
+    planned_budget_minor: Optional[int] = None,
+    planned_duration_hours: Optional[float] = None,
     elapsed_hours: float = 24.0,
+    total_incremental_reads: Optional[int] = None,
+    time_slices: Optional[Sequence[Mapping[str, Any]]] = None,
+    concurrent_orders: Optional[Sequence[Mapping[str, Any]]] = None,
     tracking_healthy: bool = True,
     stop_confirmed: bool = True,
     link_http_status: int = 200,
@@ -55,6 +64,9 @@ def ingest_pilot_metrics_and_brief(
         goal=plan["goal"],
         baseline_daily_reads=est_daily_reads,
         baseline_daily_follows=est_daily_follows,
+        total_incremental_reads=total_incremental_reads,
+        time_slices=time_slices,
+        concurrent_orders=concurrent_orders,
         currency=plan["currency"],
     )
     pt = reconciled["platform_tier"]
@@ -77,6 +89,8 @@ def ingest_pilot_metrics_and_brief(
         budget_cap_minor=int(plan["total_budget_minor"]),
         stop_loss_minor=int(plan["stop_loss_minor"]),
         target_unit_cost_minor=int(plan["target_unit_cost_minor"]),
+        planned_budget_minor=planned_budget_minor if planned_budget_minor is not None else int(plan["daily_cap_minor"]),
+        planned_duration_hours=planned_duration_hours if planned_duration_hours is not None else 24.0,
         elapsed_hours=elapsed_hours,
         conversion_lag_hours=float(plan.get("conversion_lag_hours") or spec["default_lag_hours"]),
         platform_conversions=int(pt["platform_results"]),
@@ -104,6 +118,59 @@ def ingest_pilot_metrics_and_brief(
     pilot["steps"]["5"]["verdict"] = decision["verdict"]
     store.save_artifact("pilot", pilot["pilot_id"], pilot)
     return {"reconciled": reconciled, "decision": decision, "brief": brief}
+
+
+def sync_wechat_datacube_and_brief(
+    store: PaceStore,
+    *,
+    begin_date: str,
+    end_date: str,
+    include_hourly_date: str = "",
+    spend_rows: Sequence[Mapping[str, Any]] = (),
+    concurrent_orders: Optional[Sequence[Mapping[str, Any]]] = None,
+    transport: Any = None,
+) -> Dict[str, Any]:
+    """Pull T+1 WeChat Official Account `datacube` data, join Bean spend, and emit DailyBrief."""
+    kwargs: Dict[str, Any] = {}
+    if transport is not None:
+        kwargs["transport"] = transport
+    client = WeChatDataCubeReadConnector(**kwargs)
+    bundle = client.fetch_daily_snapshot_bundle(
+        begin_date=begin_date,
+        end_date=end_date,
+        include_hourly_date=include_hourly_date,
+    )
+    pilot = load_or_init_pilot(store)
+    plan_id = pilot["steps"]["4"].get("plan_id")
+    if not plan_id:
+        return {"bundle": bundle, "merged_rows": [], "reconciled": None, "decision": None, "brief": None}
+    s2 = pilot["steps"]["2"]["submission"] or {}
+    bl = s2.get("baseline") or {}
+    med_reads = float(bl.get("median_reads") or 0)
+    rtf = float(bl.get("read_to_follow_rate") or 0)
+    est_daily_reads = int(round(med_reads / 7.0)) if med_reads > 0 else 0
+    est_daily_follows = int(round(est_daily_reads * rtf)) if (est_daily_reads > 0 and rtf > 0) else 0
+    plan = store.load_artifact("pilot", plan_id)
+    merged_rows, _ = merge_datacube_with_bean_spend(
+        bundle,
+        spend_rows=spend_rows,
+        goal=plan["goal"],
+        baseline_daily_reads=est_daily_reads,
+        baseline_daily_follows=est_daily_follows,
+        concurrent_orders=concurrent_orders,
+        currency=plan["currency"],
+    )
+    res = ingest_pilot_metrics_and_brief(
+        store,
+        rows=merged_rows,
+        time_slices=bundle.get("time_slices") or None,
+        concurrent_orders=concurrent_orders,
+        total_incremental_reads=max(0, sum(int(r["reads"]) for r in merged_rows) - est_daily_reads * max(1, len(merged_rows))) if est_daily_reads > 0 else None,
+        date_label="%s~%s" % (begin_date, end_date),
+    )
+    res["bundle"] = bundle
+    res["merged_rows"] = merged_rows
+    return res
 
 
 def run_wechat_pilot_demo(workspace_dir: str | Path) -> Dict[str, Any]:
@@ -215,4 +282,5 @@ __all__ = [
     "run_wechat_pilot_demo",
     "submit_pilot_step",
     "summarize_memory_for_plan",
+    "sync_wechat_datacube_and_brief",
 ]

@@ -28,6 +28,14 @@ from .pace.channel_strategy import build_scenario_comparison
 from .pace.channel_strategy import get_channel_playbook
 from .pace.execution_packs import build_native_execution_pack, record_execution_receipt
 from .pace.outcomes import ingest_outcome_bundle
+from .pace.creative_intelligence import (
+    build_review_rubric,
+    check_creative_dna_diversity,
+    diagnose_creative_funnel,
+    get_creative_dna_leaderboard,
+    validate_and_store_creative_review,
+)
+from .pace.creative_playbooks import get_creative_playbook, list_creative_playbooks
 from .pace.creative_rights import register_creative_rights
 from .pace.fatigue_and_survey import evaluate_creative_fatigue_and_survey, export_vidovo_multi_aspect_brief
 from .pace.geo_lift import evaluate_geo_holdout_incrementality
@@ -307,6 +315,14 @@ class AdovoConsoleApp:
             )
         if path == "/api/pilot/eval":
             return run_10_case_buyer_exam(persist_store=self.store)
+        if path == "/api/creative/rubric":
+            return build_review_rubric(str(body.get("platform") or "wechat_official"), account_context=get_creative_dna_leaderboard(self.store))
+        if path == "/api/creative/review":
+            return validate_and_store_creative_review(self.store, **body)
+        if path == "/api/creative/diversity":
+            return check_creative_dna_diversity(body.get("creatives") or [])
+        if path == "/api/creative/diagnose":
+            return diagnose_creative_funnel(self.store, **body)
         raise KeyError("unknown API endpoint %s" % path)
 
     def render_report_html(self) -> str:
@@ -369,6 +385,14 @@ def create_server(
                 self._send(200, "application/json; charset=utf-8", json.dumps(get_pilot_status(app.store), ensure_ascii=False).encode("utf-8"))
             elif route == "/api/pilot/memory":
                 self._send(200, "application/json; charset=utf-8", json.dumps(summarize_memory_for_plan(app.store), ensure_ascii=False).encode("utf-8"))
+            elif route == "/api/creative/leaderboard":
+                acct = (qs.get("account_id") or ["default"])[0]
+                self._send(200, "application/json; charset=utf-8", json.dumps(get_creative_dna_leaderboard(app.store, account_id=acct), ensure_ascii=False).encode("utf-8"))
+            elif route == "/api/creative/playbook":
+                plat = (qs.get("platform") or [""])[0]
+                reg = (qs.get("region") or [""])[0]
+                out = get_creative_playbook(plat) if plat else list_creative_playbooks(reg)
+                self._send(200, "application/json; charset=utf-8", json.dumps(out, ensure_ascii=False).encode("utf-8"))
             elif route == "/api/dashboard":
                 self._send(200, "application/json; charset=utf-8", json.dumps(app.get_dashboard_payload(), ensure_ascii=False).encode("utf-8"))
             elif route == "/report.html":
