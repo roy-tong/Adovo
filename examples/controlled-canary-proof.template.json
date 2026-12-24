@@ -1,0 +1,10 @@
+{
+  "environment": "production",
+  "live_permission_verified": true,
+  "scopes": [],
+  "pause_semantics_supported": true,
+  "readback_supported": true,
+  "evidence_sha256": "",
+  "checked_at": "",
+  "checked_by": ""
+}

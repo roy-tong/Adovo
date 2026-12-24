@@ -1,0 +1,23 @@
+{
+  "mandate_id": "",
+  "global_scenario": {
+    "customer_name": "",
+    "channel": "meta",
+    "objective": "sales",
+    "control_definition": "",
+    "success_rule": "",
+    "stop_rule": "",
+    "maturation_days": 30,
+    "currency": "USD"
+  },
+  "cn_scenario": {
+    "customer_name": "",
+    "channel": "douyin",
+    "objective": "leads",
+    "control_definition": "",
+    "success_rule": "",
+    "stop_rule": "",
+    "maturation_days": 14,
+    "currency": "CNY"
+  }
+}

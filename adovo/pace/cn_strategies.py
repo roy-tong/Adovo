@@ -1,0 +1,67 @@
+"""Ten atomic, source-linked paid-media strategies per core CN channel."""
+from __future__ import annotations
+
+from .strategy_base import strategy as s
+
+CN_STRATEGIES = {
+    "wechat_official": [
+        s("WXOA-01", "加粉、阅读与成交分计划", "分别选择公众号关注、文章访问和小程序购买目标；每个计划只保留一个主结果。", ["engagement", "consideration", "sales"], "plan.campaign_objective", ["source_1"]),
+        s("WXOA-02", "加粉必须关联后续购买", "联调关注回传，以 AID、openid 和授权关系连接小程序订单，分别观察关注成本与首购成本。", ["engagement", "sales"], "audit.follow_to_order", ["source_2"], "official_product_rule"),
+        s("WXOA-03", "用读者问题决定广告选题", "从真实客户咨询和历史阅读行为选题，让广告文章回答一个明确问题，不为日更生产空泛内容。", ["consideration", "engagement"], "plan.pain_node_id"),
+        s("WXOA-04", "AI 草稿必须经过事实与证据编辑", "广告文章加入真实案例、产品细节和可核查依据，避免直接投放未编辑的通用生成稿。", ["consideration", "leads", "sales"], "plan.proof_mechanism"),
+        s("WXOA-05", "关注后内容序列保持同一承诺", "关注后消息、菜单、后续文章和小程序继续使用广告中的问题、权益与行动，不突然更换卖点。", ["engagement", "sales"], "check_match.promise"),
+        s("WXOA-06", "本地服务按门店与核销建组", "本地业务按服务区域和门店拆分，广告进入对应小程序团购或表单，并回读到店核销。", ["leads", "sales"], "reconcile.offline_outcome", ["local"]),
+        s("WXOA-07", "公众号与小程序先完成授权", "投放前核对主体、开发者账号、AppID 和数据权限，用一个测试关注与测试订单验证回传。", ["leads", "sales"], "mandate.account_precheck", ["source_1", "source_2"], "official_product_rule"),
+        s("WXOA-08", "保存腾讯点击标识", "微信流量保存 gdt_vid，其他腾讯流量保存 qz_gdt，并与广告、文章、订单主键一起入账。", ["leads", "sales"], "audit.click_id", ["source_1"], "official_product_rule"),
+        s("WXOA-09", "互选合作与竞价费用分账", "公众号互选记录内容制作和账号合作费，腾讯广告记录媒体消耗；统一进入全成本获客核算。", ["awareness", "consideration", "sales"], "reconcile.full_cost"),
+        s("WXOA-10", "按新客 cohort 决定扩量", "分别比较 7/30 日新增有效关注、留资和首购净回款；只有目标 cohort 达标才提高预算。", ["engagement", "leads", "sales"], "rebalance.verified_cohort"),
+    ],
+    "xiaohongshu": [
+        s("XHS-01", "三类笔记组成测试池", "分别准备痛点避坑、测评对比和干货教程笔记，每类绑定不同痛点与证明机制。", ["consideration", "engagement", "sales"], "plan.creative_concept"),
+        s("XHS-02", "信息流与搜索分预算", "信息流测试人群与内容角度，搜索承接主动需求；分别设置目标、预算和评价窗口。", ["awareness", "consideration", "leads", "sales"], "strategy.channel_lane"),
+        s("XHS-03", "关键词按意图分层", "品牌、品类、场景、痛点和疑问词分组，记录词级消耗、咨询与成交，不把所有词塞进同一计划。", ["consideration", "leads", "sales"], "plan.search_intent"),
+        s("XHS-04", "笔记必须回答搜索词", "标题、封面和正文直接回应该组关键词的问题，商品、价格和咨询入口与笔记一致。", ["consideration", "leads", "sales"], "check_match.search_note"),
+        s("XHS-05", "先用自然反馈筛选内容", "比较账号自身历史笔记的点击、完读、收藏和有效咨询，再选择付费放大对象，不套用跨账号爆款线。", ["engagement", "consideration"], "plan.content_baseline"),
+        s("XHS-06", "自动探索与成本控制分阶段", "新计划先用当期可用的智能探索收集信号，稳定后再调整成本约束；每次只改一个主要变量。", ["leads", "sales"], "guard.single_variable_edit"),
+        s("XHS-07", "人群收缩依据结果质量", "从较宽的人群假设开始，依据有效咨询和成交剔除低效人群；不要仅因互动率低就误判长决策内容。", ["leads", "sales"], "rebalance.audience_quality"),
+        s("XHS-08", "封面标题只承担一个测试变量", "在同一内容概念下测试封面或标题，保留对照；需要测新痛点时另建不同概念，避免换皮式重复。", ["engagement", "consideration"], "plan.anti_collapse"),
+        s("XHS-09", "私信响应进入获客漏斗", "记录首次响应时长、有效对话、表单、到会和成交；投放与客服共用同一条线索 ID。", ["leads"], "reconcile.lead_quality"),
+        s("XHS-10", "按净成交而非互动扩量", "保留内容探索预算，把增量预算给已产生有效咨询或净订单的笔记，并执行 Mandate 止损与步长。", ["leads", "sales"], "rebalance.verified_profit"),
+    ],
+    "douyin": [
+        s("DY-01", "先选对投放工具", "全国线索用巨量广告，电商成交用千川，同城到店用本地推，内容轻加热用 DOU+；各工具分账验收。", ["awareness", "engagement", "leads", "sales"], "strategy.buying_product"),
+        s("DY-02", "痛点到证据再到行动", "素材依次展示痛点、使用结果、实测过程和明确行动；同批测试真人演示、对比与场景故事。", ["consideration", "leads", "sales"], "plan.proof_mechanism"),
+        s("DY-03", "长短素材回答不同问题", "短素材测试直接成交钩子，长素材解释复杂产品；以目标结果比较，不设统一最佳时长。", ["consideration", "sales"], "plan.format_test"),
+        s("DY-04", "信息流造需求，搜索接需求", "信息流测试新痛点，搜索按品牌、品类和高意图问题承接；品牌搜索单独观察增量。", ["awareness", "consideration", "sales"], "strategy.search_lane"),
+        s("DY-05", "直播广告绑定当场货盘", "素材、直播讲解、商品卡、价格、库存和开播时间一致；下播或断货立即触发停投。", ["sales"], "guard.live_stockout"),
+        s("DY-06", "有效线索回传训练深层目标", "表单线索经客服核验后回传有效、到会与成交，剔除重复和异常线索，不让浅层表单成为最终 KPI。", ["leads"], "reconcile.qualified_lead", ["source_2"], "official_product_rule"),
+        s("DY-07", "智能托管先做受控对照", "新手可测试当期智能托管，但需保留结构或素材对照，并锁定相同转化事件与评价周期。", ["leads", "sales"], "plan.controlled_automation"),
+        s("DY-08", "学习期一次只改一处", "避免同时更换预算、定向、素材和转化事件；异常先区分审核、拿量、点击和承接问题。", ["leads", "sales"], "guard.learning_edit"),
+        s("DY-09", "同城计划绑定 POI 与核销", "本地推绑定正确门店 POI 和团购商品，按区域记录核券、到店和实收，而非只看咨询。", ["leads", "sales"], "reconcile.store_visit"),
+        s("DY-10", "按退款后新客净毛利扩量", "电商复盘扣除退款、商品和履约成本后的新客结果；平台 GMV 只作诊断，不作为加预算依据。", ["sales"], "rebalance.net_profit"),
+    ],
+    "wechat_channels": [
+        s("WXCH-01", "微信豆、小店推广与 ADQ 分工", "按创作者加热、店铺成交和腾讯广告原生推广选择工具，记录各自成本与目标，避免口径混用。", ["awareness", "engagement", "sales"], "strategy.buying_product"),
+        s("WXCH-02", "短视频、预约与直播分计划", "内容推广、直播预约和当场成交分别设置优化事件与预算，预约到场和当场支付分别验收。", ["consideration", "engagement", "sales"], "plan.campaign_objective", ["source_1"]),
+        s("WXCH-03", "用社交互动质量筛选内容", "比较转发、评论、关注和后续访问，不只看播放；把高意向评论变成下一轮内容假设。", ["engagement", "consideration"], "plan.social_proof", ["recent"]),
+        s("WXCH-04", "真人场景与商品尽早就出现", "使用原生竖屏视频，开头展示人物、使用场景和具体利益点，减少与内容无关的长片头。", ["awareness", "consideration", "sales"], "plan.creative_hook", ["source_1"]),
+        s("WXCH-05", "账号与转化授权先联调", "核对视频号、广告账户、小程序 AppID 与数据权限，以测试内容、测试线索或订单完成联调。", ["leads", "sales"], "mandate.account_precheck", ["source_1", "source_2"], "official_product_rule"),
+        s("WXCH-06", "直播计划绑定具体场次", "广告、直播场次、主播、货盘和 SKU 使用同一组标识，避免跨场次混合流量与退款。", ["sales"], "reconcile.live_session"),
+        s("WXCH-07", "公众号承担后续深度解释", "视频号完成演示与触达后，用公众号文章、企业微信或小程序继续回答异议；记录各触点角色。", ["consideration", "leads", "sales"], "family_handoff.content_role", ["local"]),
+        s("WXCH-08", "保存腾讯点击与内容标识", "保留 gdt_vid / qz_gdt、广告、视频、场次和商品标识，供独立订单与结算表对账。", ["leads", "sales"], "audit.click_id", ["source_1"], "official_product_rule"),
+        s("WXCH-09", "按场次净成交决定下一场预算", "复盘进场、停留、商品点击、新客支付与退款后净成交，不把上一场 GMV 直接转成下一场预算。", ["sales"], "rebalance.live_profit"),
+        s("WXCH-10", "下播断货与页面异常硬停", "把下播、主推 SKU 断货、价格冲突和页面故障写入熔断条件，触发后生成处置回执。", ["leads", "sales"], "guard.circuit_breaker"),
+    ],
+    "bilibili": [
+        s("BILI-01", "先判断产品是否值得讲解", "科技、软件、汽车、家电和复杂 B2B 产品优先测试教程与评测；缺乏可讲证据时先补产品内容。", ["awareness", "consideration"], "strategy.content_fit", ["recent"]),
+        s("BILI-02", "少量垂直 UP 主先做对照", "选择少量受众匹配的中腰部 UP 主，按统一花火流程合作，分别记录稿件、费用与目标结果。", ["awareness", "consideration", "leads"], "plan.creator_test", ["recent"]),
+        s("BILI-03", "起飞只放大已验证稿件", "先比较自然观看、有效互动和目标访问，再用起飞或当前加热工具放大表现较好的内容。", ["awareness", "engagement", "consideration"], "strategy.content_amplification", ["recent", "community"]),
+        s("BILI-04", "教程、评测与对比分开测试", "同一产品分别测试知识教程、真实评测和选购对比，记录观看深度与后续行为，不只改封面。", ["consideration", "leads", "sales"], "plan.creative_concept"),
+        s("BILI-05", "商单与媒体费用全部入账", "花火合作费、制作费和加热消耗分别记录，再合并计算全成本 CPAO 与净毛利。", ["leads", "sales"], "reconcile.full_cost", ["recent"]),
+        s("BILI-06", "搜索承接单独建词与稿件", "有主动查询需求时测试搜索快投或当前搜索产品，按关键词匹配对应讲解视频与承接页。", ["consideration", "leads", "sales"], "plan.search_intent", ["recent"]),
+        s("BILI-07", "评论与弹幕成为异议输入", "整理真实评论中的疑问、误解和反对理由，转成下一轮视频证明机制；保留负面反馈，不只看三连。", ["consideration", "engagement"], "family_handoff.objection_feedback"),
+        s("BILI-08", "长决策增加回访与增量观察", "对高客单产品观察观看后搜索、回访和成交周期，并用地域或人群对照检验内容带来的增量。", ["consideration", "leads", "sales"], "geo_lift.long_cycle"),
+        s("BILI-09", "视频与直播使用不同验收口径", "视频看有效观看、目标访问与后续成交，直播按场次看商品点击、新客支付和退款。", ["engagement", "sales"], "reconcile.content_vs_live"),
+        s("BILI-10", "按目标行为而非播放量调仓", "播放高但目标行为弱时调整受众、植入或承接；只有核验结果达标才提高媒体和合作预算。", ["leads", "sales"], "rebalance.verified_outcome"),
+    ],
+}

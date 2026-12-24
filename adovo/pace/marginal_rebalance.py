@@ -1,0 +1,132 @@
+"""Marginal verified-profit budget rebalancing with Mandate and maturity locks."""
+from __future__ import annotations
+
+from typing import Any, Dict, List, Mapping, Optional, Sequence
+
+from ..schemas import SCHEMA_REBALANCE_PLAN, SUPPORTED_CHANNELS, assert_same_currency, make_id, require_minor_int, utc_now_iso
+from ..store import PaceStore
+from .mandate import require_active_signed_mandate
+from .channel_catalog import normalize_channel
+
+
+def _marginal_economics(points: Sequence[Mapping[str, Any]]) -> tuple[float, Optional[int]]:
+    if len(points) < 2:
+        return 0.0, None
+    ordered = sorted(points, key=lambda p: int(p["spend_minor"]))
+    first, last = ordered[-2], ordered[-1]
+    ds = int(last["spend_minor"]) - int(first["spend_minor"])
+    if ds <= 0:
+        return 0.0, None
+    dp = int(last["gross_profit_minor"]) - int(first["gross_profit_minor"])
+    dc = int(last.get("new_customers") or 0) - int(first.get("new_customers") or 0)
+    return round(dp / float(ds), 3), int(round(ds / float(dc))) if dc > 0 else None
+
+
+def compute_marginal_rebalance(
+    store: PaceStore,
+    *,
+    channel_performance: Sequence[Mapping[str, Any]],
+    mandate_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    mandate = require_active_signed_mandate(store, mandate_id)
+    curr = assert_same_currency(
+        [mandate["currency"]] + [str(c.get("currency") or mandate["currency"]) for c in channel_performance],
+        "marginal_rebalance",
+    )
+    cap = int(mandate["budget_guards"]["daily_account_cap_minor"])
+    step_pct = int(mandate["budget_guards"]["max_scale_step_pct"])
+    min_poas = float(mandate["targets"]["min_poas_x100"]) / 100.0
+    target_cac = int(mandate["targets"]["target_nc_cac_minor"])
+
+    prepared: List[Dict[str, Any]] = []
+    for item in channel_performance:
+        ch = normalize_channel(str(item.get("channel") or ""))
+        if ch not in SUPPORTED_CHANNELS:
+            raise ValueError("unsupported channel %s" % ch)
+        cur = require_minor_int(int(item.get("current_daily_minor") or 0), "current_daily_minor")
+        points = list(item.get("marginal_points") or [])
+        for p in points:
+            require_minor_int(int(p.get("spend_minor") or 0), "marginal.spend_minor")
+        m_poas, m_cac = _marginal_economics(points)
+        mature = str(item.get("cohort_state") or ("MATURING" if item.get("maturing") else "MATURED")) == "MATURED"
+        prepared.append({"channel": ch, "cur": cur, "m_poas": m_poas, "m_cac": m_cac, "mature": mature, "in_learning": bool(item.get("in_learning_phase"))})
+
+    proposals: List[Dict[str, Any]] = []
+    freed = 0
+    winners: List[Dict[str, Any]] = []
+    for r in prepared:
+        cur = r["cur"]
+        hold_reason = None
+        if not r["mature"]:
+            hold_reason = "Cohort is still maturing; no budget change."
+        elif r["in_learning"]:
+            hold_reason = "Channel is in learning phase; budget stays locked."
+        elif not r["m_cac"] and r["m_poas"] == 0:
+            hold_reason = "Insufficient marginal data points; hold and collect evidence."
+        if hold_reason:
+            proposals.append({
+                "channel": r["channel"], "current_daily_minor": cur, "proposed_daily_minor": cur,
+                "delta_minor": 0, "delta_pct": "0.0%", "verified_poas": r["m_poas"], "verified_nc_cac_minor": r["m_cac"],
+                "action": "HOLD_MATURITY_OR_LEARNING" if (not r["mature"] or r["in_learning"]) else "HOLD_NEEDS_MARGINAL_DATA",
+                "reason": hold_reason, "marginal_poas": r["m_poas"], "marginal_cpa_minor": r["m_cac"],
+            })
+            continue
+        trim = r["m_poas"] < min_poas or (r["m_cac"] is not None and r["m_cac"] > target_cac * 1.25)
+        if trim:
+            cut = int(round(cur * step_pct / 100.0))
+            new = max(0, cur - cut)
+            freed += cur - new
+            proposals.append({
+                "channel": r["channel"], "current_daily_minor": cur, "proposed_daily_minor": new,
+                "delta_minor": new - cur, "delta_pct": "-%.1f%%" % ((cur - new) * 100.0 / cur if cur else 0),
+                "verified_poas": r["m_poas"], "verified_nc_cac_minor": r["m_cac"],
+                "action": "TRIM_DECLINING_MARGINAL_PROFIT",
+                "reason": "Marginal POAS %.2fx or marginal CPA exceeds Mandate floor; trim within %d%%." % (r["m_poas"], step_pct),
+                "marginal_poas": r["m_poas"], "marginal_cpa_minor": r["m_cac"],
+            })
+        else:
+            winners.append(r)
+
+    headroom = max(0, cap - sum(r["cur"] for r in prepared))
+    pool = freed + headroom
+    eligible_weights = {w["channel"]: max(0.01, w["m_poas"]) for w in winners}
+    weight_sum = sum(eligible_weights.values())
+    for w in winners:
+        cur = w["cur"]
+        max_add = int(round(cur * step_pct / 100.0))
+        share_add = int(round(pool * eligible_weights[w["channel"]] / weight_sum)) if weight_sum > 0 else 0
+        add = min(max_add, share_add)
+        new = min(cap, cur + add)
+        actual_delta = new - cur
+        proposals.append({
+            "channel": w["channel"], "current_daily_minor": cur, "proposed_daily_minor": new,
+            "delta_minor": actual_delta, "delta_pct": "+%.1f%%" % (actual_delta * 100.0 / cur if cur else 0),
+            "verified_poas": w["m_poas"], "verified_nc_cac_minor": w["m_cac"],
+            "action": "SCALE_POSITIVE_MARGINAL_PROFIT" if actual_delta > 0 else "HOLD_AT_MANDATE_CAP",
+            "reason": "Scale follows marginal verified POAS %.2fx within %d%% step." % (w["m_poas"], step_pct),
+            "marginal_poas": w["m_poas"], "marginal_cpa_minor": w["m_cac"],
+        })
+
+    proposals.sort(key=lambda p: p["channel"])
+    # Enforce global account cap with deterministic proportional reductions if integer rounding overshoots.
+    overflow = max(0, sum(p["proposed_daily_minor"] for p in proposals) - cap)
+    for p in proposals:
+        if overflow <= 0:
+            break
+        reducible = p["proposed_daily_minor"] - p["current_daily_minor"]
+        if reducible > 0:
+            cut = min(overflow, reducible)
+            p["proposed_daily_minor"] -= cut
+            p["delta_minor"] -= cut
+            overflow -= cut
+    total = sum(p["proposed_daily_minor"] for p in proposals)
+    rebalance_id = make_id("rbl")
+    doc = {
+        "schema": SCHEMA_REBALANCE_PLAN, "rebalance_id": rebalance_id, "mandate_id": mandate["mandate_id"],
+        "currency": curr, "status": "PENDING_HUMAN_APPROVAL", "method": "marginal_verified_profit",
+        "current_total_daily_minor": sum(r["cur"] for r in prepared), "proposed_total_daily_minor": total,
+        "daily_account_cap_minor": cap, "proposals": proposals, "created_at": utc_now_iso(),
+    }
+    store.save_artifact("exports", rebalance_id, doc)
+    store.append_event("rebalance.marginal_proposed", {"rebalance_id": rebalance_id, "proposed_total_daily_minor": total})
+    return doc

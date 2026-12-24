@@ -1,7 +1,8 @@
-"""ExperimentPlan IR (adovo.experiment-plan/1): 4-axis orthogonal matrix & Andromeda anti-collapse gate."""
+"""ExperimentPlan IR: channel-aware four-axis matrix and creative anti-collapse gate."""
 from __future__ import annotations
 
 import re
+from copy import deepcopy
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set
 
 from ..schemas import (
@@ -14,6 +15,7 @@ from ..schemas import (
 )
 from ..store import PaceStore
 from ..verdicts import aggregate_checks
+from .channel_catalog import CHANNEL_PLAYBOOKS, OBJECTIVES, get_playbook, normalize_channel
 from .mandate import require_active_signed_mandate
 
 ALLOWED_PROOF_MECHANISMS = (
@@ -25,13 +27,11 @@ ALLOWED_PROOF_MECHANISMS = (
     "social_proof_case",
 )
 
-ALLOWED_FORMATS = (
-    "video_9x16",
-    "static_1x1",
-    "carousel_1x1",
-    "video_16x9",
-    "search_rsa",
-)
+ALLOWED_FORMATS = tuple(sorted({
+    fmt
+    for playbook in CHANNEL_PLAYBOOKS.values()
+    for fmt in playbook["creative_formats"]
+}))
 
 _ASCII_WORD_RE = re.compile(r"[a-z0-9]+")
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
@@ -67,16 +67,23 @@ def compile_experiment_plan(
     arms: Sequence[Mapping[str, Any]],
     control_nc_cac_minor: Optional[int] = None,
     similarity_ceiling: float = 0.55,
+    objective: str = "sales",
 ) -> Dict[str, Any]:
     """Compile and lock a pre-registered 4-axis orthogonal creative experiment plan."""
+    objective = (objective or "sales").strip().lower()
+    if objective not in OBJECTIVES:
+        raise ValueError("objective must be one of %s" % ", ".join(OBJECTIVES))
     mandate = require_active_signed_mandate(store, mandate_id)
     projection = store.load_artifact("projections", projection_id)
     if projection.get("status") != "ACTIVE":
         raise ValueError("AngleProjection %s is %s; re-project before planning" % (projection_id, projection.get("status")))
 
-    ch = channel.strip().lower()
+    ch = normalize_channel(channel)
     if ch not in SUPPORTED_CHANNELS:
         raise ValueError("unsupported channel %r" % channel)
+    channel_playbook = get_playbook(ch)
+    strategy_by_id = {s["strategy_id"]: s for s in channel_playbook["strategies"]}
+    source_by_id = {s["id"]: s for s in channel_playbook["sources"]}
     allowed_chs = {c["channel"] for c in mandate["authorized_channels"]}
     if ch not in allowed_chs:
         raise PermissionError("channel %r is not authorized in Mandate %s" % (ch, mandate["mandate_id"]))
@@ -109,6 +116,27 @@ def compile_experiment_plan(
             raise ValueError(
                 "arm %s invalid creative_format %r (allowed: %s)" % (arm_id, fmt, ", ".join(ALLOWED_FORMATS))
             )
+        if fmt not in channel_playbook["creative_formats"]:
+            raise ValueError(
+                "arm %s creative_format %r is not supported for %s (allowed: %s)"
+                % (arm_id, fmt, ch, ", ".join(channel_playbook["creative_formats"]))
+            )
+
+        raw_strategy_ids = raw.get("strategy_ids") or []
+        if isinstance(raw_strategy_ids, str):
+            raw_strategy_ids = [raw_strategy_ids]
+        strategy_ids = list(dict.fromkeys(str(s).strip() for s in raw_strategy_ids if str(s).strip()))
+        unknown_strategies = sorted(set(strategy_ids) - set(strategy_by_id))
+        if unknown_strategies:
+            raise ValueError("arm %s references unknown %s strategy_ids: %s" % (arm_id, ch, ", ".join(unknown_strategies)))
+        strategy_bindings = []
+        for strategy_id in strategy_ids:
+            if objective not in strategy_by_id[strategy_id]["objectives"]:
+                raise ValueError("strategy %s does not apply to objective %s" % (strategy_id, objective))
+            binding = deepcopy(strategy_by_id[strategy_id])
+            binding["version"] = str(binding.get("version") or "1.0.0")
+            binding["sources"] = [deepcopy(source_by_id[ref]) for ref in binding["source_refs"]]
+            strategy_bindings.append(binding)
 
         daily_budget = require_minor_int(int(raw.get("daily_budget_minor") or 0), "arm.daily_budget_minor")
         stop_loss = require_minor_int(int(raw.get("stop_loss_minor") or arm_stop_cap), "arm.stop_loss_minor")
@@ -141,6 +169,8 @@ def compile_experiment_plan(
                 "persona": str(raw.get("persona") or angle["target_persona"]).strip(),
                 "proof_mechanism": proof,
                 "creative_format": fmt,
+                "strategy_ids": strategy_ids,
+                "strategy_bindings": strategy_bindings,
                 "hook_headline": str(raw.get("hook_headline") or raw.get("headline") or "").strip(),
                 "first_3s_script": str(raw.get("first_3s_script") or "").strip(),
                 "primary_copy": str(raw.get("primary_copy") or raw.get("primary_text") or "").strip(),
@@ -169,7 +199,7 @@ def compile_experiment_plan(
             }
         )
 
-    # Anti-Andromeda collapse check across pairwise arms
+    # Reject duplicate experiment concepts across every supported channel.
     for i in range(len(normalized_arms)):
         for j in range(i + 1, len(normalized_arms)):
             a1 = normalized_arms[i]
@@ -189,7 +219,7 @@ def compile_experiment_plan(
                         "id": "EXP-ERR-ANDROMEDA-COLLAPSE-%s-%s" % (a1["arm_id"], a2["arm_id"]),
                         "severity": "error",
                         "similarity": round(sim, 4),
-                        "summary": "Arms %s and %s share identical axes or high text similarity (%.2f > %.2f); platform retrieval will collapse them."
+                        "summary": "Arms %s and %s share identical axes or high text similarity (%.2f > %.2f); platforms may treat them as duplicate concepts."
                         % (a1["arm_id"], a2["arm_id"], sim, similarity_ceiling),
                     }
                 )
@@ -201,8 +231,11 @@ def compile_experiment_plan(
         "projection_id": projection_id,
         "projection_source_sha256": projection["source_sha256"],
         "channel": ch,
+        "buying_platform": channel_playbook["buying_platform"],
+        "channel_playbook_reviewed_at": channel_playbook["reviewed_at"],
         "currency": mandate["currency"],
         "campaign_name": campaign_name.strip(),
+        "objective": objective,
         "control_nc_cac_minor": control_nc_cac_minor,
         "primary_metric": mandate["targets"]["north_star_event"],
         "maturation_window_days": mandate["targets"]["maturation_window_days"],

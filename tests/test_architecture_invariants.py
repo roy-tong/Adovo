@@ -1,8 +1,8 @@
 """Structural architecture invariants for Adovo.
 
 Enforces OVO family redlines (no private paths, <=800 lines/file, zero
-cross-product imports, <=12 MCP tools), SUPPORTED_CHANNELS SSOT across CLI and
-connectors, and RBAC separation-of-duties enforcement on gated PACE actions.
+cross-product imports, <=12 MCP tools), separate planning/live channel contracts,
+and RBAC separation-of-duties enforcement on gated PACE actions.
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from adovo.store import PaceStore
 
 ADOVO_SRC = Path(schemas.__file__).resolve().parent
 SIBLING_IMPORTS = {"askovo", "growovo", "verovo", "buyer_ledger", "verovo_healthcheck", "folovo", "vidovo", "uep", "agent360", "resovo"}
-FORBIDDEN_MARKERS = ("/Users/roytong", "/Users/tongxiarui", "05-工具中心", "03-个人与求职")
+FORBIDDEN_MARKERS = ("/Users/roytong", "/Users/tongxiarui", "05-工具中心", "03-个人与求职", "03-个人思考")
 
 
 class AdovoArchitectureInvariantsTest(unittest.TestCase):
@@ -44,18 +44,19 @@ class AdovoArchitectureInvariantsTest(unittest.TestCase):
     def test_supported_channels_ssot_in_cli_and_connectors(self):
         parser = cli.build_parser()
         sub = next(a for a in parser._actions if hasattr(a, "choices") and isinstance(a.choices, dict))
-        expected_adapters = ("loopback", *schemas.SUPPORTED_CHANNELS)
+        expected_adapters = ("loopback", *schemas.LIVE_API_CHANNELS)
         for cmd in ("stage", "activate", "guard"):
             p = sub.choices[cmd]
             act = next(a for a in p._actions if a.dest == "adapter")
-            self.assertEqual(expected_adapters, tuple(act.choices), f"CLI {cmd} --adapter drifted from SUPPORTED_CHANNELS")
+            self.assertEqual(expected_adapters, tuple(act.choices), f"CLI {cmd} --adapter drifted from LIVE_API_CHANNELS")
         off = sub.choices["export-offline"]
         plat = next(a for a in off._actions if a.dest == "platform")
         self.assertEqual(("generic", "auto", *schemas.SUPPORTED_CHANNELS), tuple(plat.choices))
         with self.assertRaises(ValueError) as ctx:
             live_connectors.build_channel_adapter("unsupported_channel")
-        for ch in schemas.SUPPORTED_CHANNELS:
+        for ch in schemas.LIVE_API_CHANNELS:
             self.assertIn(ch, str(ctx.exception))
+        self.assertIn("export-offline", str(ctx.exception))
 
     def test_rbac_gates_fx_consolidation_and_pdp_briefs_by_role(self):
         self.assertIn("approve_pdp_brief", ROLE_PERMISSIONS["operator"])

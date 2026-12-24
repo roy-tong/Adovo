@@ -105,7 +105,7 @@ def render_executive_html_report(
         )
         rebal_section = """
         <section class="card">
-          <h2>跨渠道预算调仓提案 (Meta / Google / TikTok)</h2>
+          <h2>跨渠道预算调仓提案（按已核验净毛利）</h2>
           <table><thead><tr><th>渠道</th><th>当前日预算</th><th>建议日预算</th><th>调整幅度</th><th>决策依据</th></tr></thead>
           <tbody>%s</tbody></table>
         </section>

@@ -14,7 +14,7 @@ from ..pace.message_match import _parse_storefront_product_facts
 from ..schemas import SCHEMA_LIVE_PROBE, make_id, utc_now_iso
 from ..verdicts import aggregate_from_items
 
-TRACKING_KEYS = ("utm_source", "utm_medium", "utm_campaign", "utm_content", "fbclid", "gclid", "ttclid")
+TRACKING_KEYS = ("utm_source", "utm_medium", "utm_campaign", "utm_content", "fbclid", "gclid", "ttclid", "twclid", "gdt_vid", "qz_gdt", "clickid")
 _TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.I | re.S)
 _TAG_RE = re.compile(r"<[^>]+>")
 _WOO_VAR_RE = re.compile(r'data-product_variations=(["\'])(.*?)\1', re.I | re.S)

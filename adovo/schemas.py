@@ -33,6 +33,18 @@ SCHEMA_MARGIN_GUARD = "adovo.margin-guard/1"
 SCHEMA_GEO_LIFT = "adovo.geo-lift/1"
 SCHEMA_ROLE_APPROVAL = "adovo.role-approval/1"
 
+# v2.0 80-point AI Media Buyer & Boss 5-Step Walkthrough schema URIs
+SCHEMA_ACCOUNT_MEMORY = "adovo.account-memory/1"
+SCHEMA_BOSS_OVERRIDE = "adovo.boss-override/1"
+SCHEMA_PILOT_STATE = "adovo.pilot-state/1"
+SCHEMA_PILOT_CHECK = "adovo.pilot-check/1"
+SCHEMA_PILOT_PLAN = "adovo.pilot-plan/1"
+SCHEMA_WECHAT_OPERATOR_CARD = "adovo.wechat-operator-card/1"
+SCHEMA_DECISION_RECORD = "adovo.decision-record/1"
+SCHEMA_DAILY_BRIEF = "adovo.daily-brief/1"
+SCHEMA_CREATIVE_BRIEF = "adovo.creative-brief/1"
+SCHEMA_BUYER_EXAM = "adovo.buyer-exam/1"
+
 # Family-level schema URIs emitted by family_bridge & proof_exporter
 FAMILY_SCHEMA_TASK_STATE = "ovo.task-state/1"
 FAMILY_SCHEMA_TASK_RESULT = "ovo.task-result/1"
@@ -43,7 +55,22 @@ FAMILY_SCHEMA_PROOF = "ovo.proof/1"
 FAMILY_SCHEMA_PROOF_CHECKS = "ovo.proof-checks/1"
 FAMILY_SCHEMA_REPLAY_MANIFEST = "ovo.replay-manifest/1"
 
-SUPPORTED_CHANNELS = ("meta", "google", "tiktok")
+SUPPORTED_CHANNELS = (
+    "wechat_official",
+    "xiaohongshu",
+    "douyin",
+    "wechat_channels",
+    "bilibili",
+    "meta",
+    "instagram",
+    "google",
+    "youtube",
+    "tiktok",
+    "x",
+)
+LIVE_API_CHANNELS = ("meta", "google", "tiktok")
+SUPPORTED_OBJECT_TYPES = ("content_article", "account_growth", "lead_gen", "ecommerce_sku")
+WECHAT_GOALS = ("G1_READ", "G2_FOLLOWER", "G3_LEAD", "G4_SALE")
 SUPPORTED_STOREFRONTS = ("shopify", "shopline", "shoplazza", "woocommerce", "custom")
 SUPPORTED_CURRENCIES = ("USD", "EUR", "GBP", "CAD", "AUD", "JPY", "HKD", "CNY", "SGD")
 

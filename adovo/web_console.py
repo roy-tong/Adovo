@@ -24,6 +24,11 @@ from .adapters.live_probe import probe_storefront_url
 from .adapters.notifier import dispatch_guard_alert
 from .demo import run_crossborder_demo
 from .pace.cross_channel import apply_approved_rebalance, compute_cross_channel_rebalance
+from .pace.channel_strategy import build_scenario_comparison
+from .pace.channel_strategy import get_channel_playbook
+from .pace.execution_packs import build_native_execution_pack, record_execution_receipt
+from .pace.outcomes import ingest_outcome_bundle
+from .pace.creative_rights import register_creative_rights
 from .pace.fatigue_and_survey import evaluate_creative_fatigue_and_survey, export_vidovo_multi_aspect_brief
 from .pace.geo_lift import evaluate_geo_holdout_incrementality
 from .pace.matrix_sync import (
@@ -34,6 +39,17 @@ from .pace.matrix_sync import (
 from .pace.message_match import check_experiment_message_match
 from .pace.multi_market import consolidate_multi_market_storefronts
 from .pace.mutation_gateway import activate_staged_adset, adjust_budget_with_learning_lock, run_circuit_breaker_tick
+from .pace.pilot_workflow import (
+    PILOT_CONFIRM_PHRASE,
+    approve_pilot_plan,
+    generate_pilot_plan,
+    get_pilot_status,
+    ingest_pilot_metrics_and_brief,
+    record_boss_override,
+    run_10_case_buyer_exam,
+    submit_pilot_step,
+    summarize_memory_for_plan,
+)
 from .pace.proof_exporter import export_family_proof_bundle
 from .pace.rbac_approval import record_role_approval
 from .pace.signal_audit import run_signal_audit
@@ -100,6 +116,26 @@ class AdovoConsoleApp:
         }
 
     def handle_api(self, path: str, body: Dict[str, Any]) -> Dict[str, Any]:
+        if path == "/api/portfolio-scenarios":
+            return build_scenario_comparison(**body)
+        if path == "/api/channel-playbook":
+            return get_channel_playbook(str(body.get("channel") or ""), objective=str(body.get("objective") or "sales"))
+        if path == "/api/native-execution-pack":
+            args = dict(body)
+            plan_id = args.pop("plan_id")
+            account_settings = args.pop("account_settings", None)
+            if account_settings is None:
+                account_settings = {k: v for k, v in args.items() if k not in ("required_right_types", "on_date")}
+            return build_native_execution_pack(
+                self.store, plan_id=str(plan_id), account_settings=account_settings,
+                required_right_types=args.get("required_right_types") or (), on_date=args.get("on_date"),
+            )
+        if path == "/api/execution-receipt":
+            return record_execution_receipt(self.store, **body)
+        if path == "/api/outcomes":
+            return ingest_outcome_bundle(self.store, **body)
+        if path == "/api/creative-rights":
+            return register_creative_rights(self.store, **body)
         if path == "/api/probe-url":
             res = probe_storefront_url(str(body.get("url") or ""), store=self.store)
             res.pop("html_snapshot", None)
@@ -237,6 +273,40 @@ class AdovoConsoleApp:
         if path == "/api/export-proof":
             out_dir = self.store.root / "exports" / "proof_bundle_latest"
             return export_family_proof_bundle(self.store, out_dir=out_dir)
+        if path == "/api/pilot/submit":
+            return submit_pilot_step(self.store, step=int(body.get("step") or 1), payload=body.get("payload") or {})
+        if path == "/api/pilot/plan":
+            return generate_pilot_plan(self.store)
+        if path == "/api/pilot/approve":
+            return approve_pilot_plan(
+                self.store,
+                signed_by=str(body.get("signed_by") or "founder"),
+                confirmation_phrase=str(body.get("confirmation_phrase") or PILOT_CONFIRM_PHRASE),
+                note=str(body.get("note") or ""),
+            )
+        if path == "/api/pilot/ingest":
+            return ingest_pilot_metrics_and_brief(
+                self.store,
+                rows=body.get("rows") or [],
+                cumulative_spend_minor=body.get("cumulative_spend_minor"),
+                elapsed_hours=float(body.get("elapsed_hours", 24.0)),
+                tracking_healthy=bool(body.get("tracking_healthy", True)),
+                stop_confirmed=bool(body.get("stop_confirmed", True)),
+                link_http_status=int(body.get("link_http_status", 200)),
+                policy_rejected=bool(body.get("policy_rejected", False)),
+                date_label=str(body.get("date_label") or ""),
+            )
+        if path == "/api/pilot/override":
+            return record_boss_override(
+                self.store,
+                decision_id=str(body.get("decision_id") or ""),
+                adovo_action=str(body.get("adovo_action") or ""),
+                boss_action=str(body.get("boss_action") or ""),
+                reason=str(body.get("reason") or ""),
+                actor=str(body.get("actor") or "founder"),
+            )
+        if path == "/api/pilot/eval":
+            return run_10_case_buyer_exam(persist_store=self.store)
         raise KeyError("unknown API endpoint %s" % path)
 
     def render_report_html(self) -> str:
@@ -269,6 +339,9 @@ def create_server(
 ) -> tuple[ThreadingHTTPServer, AdovoConsoleApp]:
     app = AdovoConsoleApp(workspace=workspace, preload_demo=preload_demo)
     html_bytes = (ASSETS_DIR / "console.html").read_bytes()
+    workbench_bytes = (ASSETS_DIR / "workbench.html").read_bytes()
+    pilot_html_path = ASSETS_DIR / "pilot.html"
+    pilot_html_bytes = pilot_html_path.read_bytes() if pilot_html_path.is_file() else b"<h1>Pilot UI missing</h1>"
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: Any) -> None:  # pragma: no cover
@@ -288,6 +361,14 @@ def create_server(
             qs = parse_qs(parsed.query)
             if route in ("/", "/index.html", "/checkup"):
                 self._send(200, "text/html; charset=utf-8", html_bytes)
+            elif route == "/workbench":
+                self._send(200, "text/html; charset=utf-8", workbench_bytes)
+            elif route == "/pilot":
+                self._send(200, "text/html; charset=utf-8", pilot_html_bytes)
+            elif route == "/api/pilot/status":
+                self._send(200, "application/json; charset=utf-8", json.dumps(get_pilot_status(app.store), ensure_ascii=False).encode("utf-8"))
+            elif route == "/api/pilot/memory":
+                self._send(200, "application/json; charset=utf-8", json.dumps(summarize_memory_for_plan(app.store), ensure_ascii=False).encode("utf-8"))
             elif route == "/api/dashboard":
                 self._send(200, "application/json; charset=utf-8", json.dumps(app.get_dashboard_payload(), ensure_ascii=False).encode("utf-8"))
             elif route == "/report.html":

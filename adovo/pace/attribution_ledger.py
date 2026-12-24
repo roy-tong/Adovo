@@ -55,6 +55,7 @@ def reconcile_three_tier_ledger(
     as_of = _parse_utc_dt(as_of_date) if as_of_date else datetime.now(timezone.utc)
 
     arm_to_pain = {arm["arm_id"]: arm["pain_node_id"] for arm in plan["arms"]}
+    arm_to_strategies = {arm["arm_id"]: list(arm.get("strategy_ids") or []) for arm in plan["arms"]}
     buckets: Dict[str, Dict[str, Any]] = {}
 
     def _bucket(arm_id: str, pain_id: str, channel: str) -> Dict[str, Any]:
@@ -64,6 +65,7 @@ def reconcile_three_tier_ledger(
                 "channel": channel,
                 "pain_node_id": pain_id,
                 "arm_id": arm_id,
+                "strategy_ids": list(arm_to_strategies.get(arm_id, [])),
                 "tier1_platform": {
                     "spend_minor": 0,
                     "impressions": 0,

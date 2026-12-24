@@ -1,4 +1,4 @@
-"""Universal EN/ZH CSV/TSV/JSON importers for Meta, Google, TikTok, Shopify, Shopline, Shoplazza, WooCommerce, Stripe & PayPal."""
+"""Universal EN/ZH ad-report, storefront and payment CSV/TSV/JSON importers."""
 from __future__ import annotations
 
 import csv
@@ -7,16 +7,17 @@ import json
 from typing import Any, Dict, List, Mapping, Sequence, Tuple
 
 from .storefront_reconcile import normalize_storefront_orders
+from ..pace.channel_catalog import get_playbook, normalize_channel
 from ..schemas import require_currency
 
 AD_COLUMN_ALIASES: Dict[str, Tuple[str, ...]] = {
-    "campaign_name": ("campaign_name", "Campaign name", "Campaign", "广告系列名称", "推广系列名称"),
-    "arm_id": ("arm_id", "Ad name", "Ad Name", "广告名称", "创意名称", "Ad group"),
-    "search_term": ("search_term", "Search term", "搜索字词", "搜索词"),
+    "campaign_name": ("campaign_name", "Campaign name", "Campaign", "广告系列名称", "推广系列名称", "计划名称", "广告计划名称", "推广计划"),
+    "arm_id": ("arm_id", "Ad name", "Ad Name", "广告名称", "创意名称", "Ad group", "单元名称", "广告组名称", "推广单元"),
+    "search_term": ("search_term", "Search term", "搜索字词", "搜索词", "关键词", "搜索关键词"),
     "optimization_goal": ("optimization_goal", "Optimization goal", "优化目标"),
-    "spend": ("spend", "Amount spent (USD)", "Amount spent", "Cost", "花费", "花费金额", "已花费金额", "已花费金额 (USD)", "已花费金额 (CNY)", "已花费金额(USD)", "费用"),
-    "impressions": ("impressions", "Impressions", "Impr.", "展示次数", "曝光量"),
-    "clicks": ("clicks", "Clicks", "Link clicks", "点击次数", "链接点击量"),
+    "spend": ("spend", "Amount spent (USD)", "Amount spent", "Cost", "花费", "花费金额", "已花费金额", "已花费金额 (USD)", "已花费金额 (CNY)", "已花费金额(USD)", "费用", "消耗", "消耗金额", "总花费", "消费"),
+    "impressions": ("impressions", "Impressions", "Impr.", "展示次数", "曝光量", "曝光次数", "展现量", "展示量"),
+    "clicks": ("clicks", "Clicks", "Link clicks", "点击次数", "链接点击量", "点击量", "点击数"),
     "click_conversions": (
         "click_conversions",
         "7d_click_purchases",
@@ -27,6 +28,11 @@ AD_COLUMN_ALIASES: Dict[str, Tuple[str, ...]] = {
         "网站购物次数",
         "购物次数",
         "购物",
+        "转化量",
+        "转化数",
+        "表单提交",
+        "支付订单数",
+        "成交订单数",
     ),
     "view_conversions": ("view_conversions", "1d_view_purchases", "View-through conv.", "浏览转化"),
     "claimed_revenue": (
@@ -37,6 +43,10 @@ AD_COLUMN_ALIASES: Dict[str, Tuple[str, ...]] = {
         "购物转化价值",
         "网站购物转化价值",
         "转化价值",
+        "转化金额",
+        "成交金额",
+        "支付金额",
+        "GMV",
     ),
     "currency": ("currency", "Currency", "币种", "货币"),
 }
@@ -133,8 +143,9 @@ def import_ad_platform_export(
     channel: str,
     default_currency: str = "USD",
 ) -> List[Dict[str, Any]]:
-    """Auto-parse Meta / Google / TikTok EN or ZH CSV/TSV/JSON exports into canonical PACE ad rows."""
-    ch = channel.strip().lower()
+    """Parse supported CN/global EN or ZH CSV/TSV/JSON exports into canonical PACE ad rows."""
+    ch = normalize_channel(channel)
+    get_playbook(ch)
     curr = require_currency(default_currency)
     rows = _read_tabular_text(raw_text)
     out: List[Dict[str, Any]] = []
@@ -310,6 +321,7 @@ def render_offline_pack_csv(pack: Mapping[str, Any], *, target_platform: str = "
         "primary_text",
         "destination_url",
         "utm_content",
+        "strategy_ids",
     ]
     writer = csv.DictWriter(buf, fieldnames=fields)
     writer.writeheader()
@@ -329,6 +341,7 @@ def render_offline_pack_csv(pack: Mapping[str, Any], *, target_platform: str = "
                 "primary_text": row["primary_text"],
                 "destination_url": row["destination_url"],
                 "utm_content": row["utm_content"],
+                "strategy_ids": ";".join(row.get("strategy_ids") or []),
             }
         )
     return buf.getvalue()

@@ -1,6 +1,6 @@
 ---
 name: adovo
-description: Paid acquisition, storefront message-match gating, controlled ad staging, and net-cash POAS/NC-CAC verification for cross-border independent storefronts (Meta, Google, TikTok + Shopify/Shopline/Stripe/PayPal).
+description: Paid acquisition playbooks and controlled experiments across CN/global channels, with storefront message-match gating and net-cash POAS/NC-CAC verification (WeChat, Xiaohongshu, Douyin, Bilibili, Meta, Google, YouTube, TikTok, X + Shopify/Shopline/Stripe/PayPal).
 ---
 
 # Adovo — Paid Acquisition & Storefront Conversion Verification
@@ -22,23 +22,38 @@ Adovo is OVO Lab's paid-growth engine (**PACE**: *Paid Acquisition & Conversion 
 7. **Paused-first staging & circuit breaker (`adovo_stage_paused`)**: Every ad set enters the platform as `PAUSED` with independent readback verification. Budget increases stay within the Mandate learning-phase step limit (default 20%).
 8. **Three-tier net-profit reconciliation & family handoff (`adovo_reconcile` -> `adovo_export_family`)**: Keep `platform_*`, `observed_*`, and `verified_*` separate. Export `ovo.execution-usage/1` (`financialized: false`) and `adovo.media-spend/1` to **Verovo** for full-cost `CPAO`, and send `adovo.diagnostic-feedback/1` back to **Askovo**, **Folovo**, and **Growovo**.
 
+For channel selection, call `adovo_plan_experiment` with `op=channel_catalog`, `channel_playbook`, or `portfolio_strategy`; the default `experiment_plan` operation still compiles the signed experiment. The catalog covers `wechat_official`, `xiaohongshu`, `douyin`, `wechat_channels`, `bilibili`, `meta`, `instagram`, `google`, `youtube`, `tiktok`, and `x`. Match `objective` to awareness, consideration, engagement, leads, or sales before choosing a campaign. Use `offline_only` channels through the authorized official platform workflow and Adovo's offline execution pack; do not imply a live API connection. Each channel has 10 source-linked atomic strategies. Select relevant `strategy_id` values from the playbook and put them in `arm.strategy_ids`; PACE validates channel/objective fit and preserves strategy/source snapshots in the plan and offline pack. Treat `operator_workflow` strategies as execution hypotheses, and use `deterministic_check` / `verified_metric_input` labels to distinguish current product automation.
+
 ## CLI Quick Reference (`python3 -m adovo.cli` or `adovo`)
 
-- **Interactive Console & Self-Serve Checkup**: `adovo serve` (opens `http://127.0.0.1:8787/` and `/checkup`)
+- **Channel Catalog, Playbooks & Portfolio Strategy**: `adovo channels --region CN|GLOBAL`, `adovo playbook --channel <id> --objective sales|leads|awareness|consideration|engagement`, `adovo strategy --input strategy.json`; [methodology and input example](../docs/multichannel-paid-media-playbooks.md)
+- **Interactive Console & Self-Serve Checkup**: `adovo serve` (opens `http://127.0.0.1:8787/`, `/workbench`, and `/pilot` for the Boss 5-Step WeChat MP Walkthrough)
+- **v2.0 Boss 5-Step Walkthrough (WeChat MP / Tencent Ads)**: `adovo --workspace <ws> pilot status` -> `pilot submit --step 1|2|3 --input step.json` -> `pilot plan` -> `pilot approve --by <user>` -> `pilot guide` -> `pilot ingest --input metrics.json|csv` -> `pilot brief` | `pilot override ...` | `pilot memory` | `pilot eval` | `pilot demo`
 - **Live Storefront Probe**: `adovo --workspace <ws> probe-url --url "<url>"`
 - **CSV Bleed Audit (EN/ZH + Stripe/PayPal)**: `adovo --workspace <ws> import --ad-csv <ads.csv> --channel meta --order-csv <orders.csv> --storefront-platform shopify [--gateway-csv <stripe.csv>]`
 - **Mandate Draft & Human Sign**: `adovo --workspace <ws> mandate draft --spec mandate.json` -> `mandate token --mandate-id <id>` -> `mandate sign --mandate-id <id> --by <user> --token <nonce> --confirm APPROVE_ADOVO_MANDATE`
 - **Askovo Projection & Plan**: `adovo --workspace <ws> project-angles --reasoning product-reasoning.json` -> `plan --spec plan.json` -> `check-match --plan-id <id> --snapshots snaps.json`
 - **Paused Staging, RBAC Approval & Activation**: `adovo --workspace <ws> stage --plan-id <id> --match-id <id> [--adapter loopback|meta|google|tiktok]` -> `approve --actor <user> --role media_buyer --action approve_stage_live --target <mutation_id>` -> `activate --claim-key <key> --approval-id <apr_id>`
 - **Guard, Fatigue, Rebalance & Multi-Market**: `guard --telemetry tel.json [--probe-live] [--notify outbox|feishu|slack]`, `fatigue --input fatigue.json`, `rebalance --input rebal.json`, `apply-rebalance --rebalance-id <id> --approval-id <apr_id>`, `multi-market --input fx.json`, `geo-lift --input geo.json`
-- **Exports & Executive Report**: `export-offline --plan-id <id> --format csv --platform meta|google|tiktok`, `export-vidovo --plan-id <id> --footage clip.insv`, `export-family --ledger-id <id>`, `export-proof --out-dir <dir>`, `report --out report.html`, `status`, `next`
+- **Exports & Executive Report**: `export-offline --plan-id <id> --format csv --platform auto` (native CSV for meta/google/tiktok; generic reviewed pack for other registered channels), `export-vidovo --plan-id <id> --footage clip.insv`, `export-family --ledger-id <id>`, `export-proof --out-dir <dir>`, `report --out report.html`, `status`, `next`
+
+## Extended Multi-Channel Operations
+
+All extended behavior routes through `adovo.ops` and is shared with MCP via existing tools' `op` fields:
+
+- **Capabilities & planning**: `adovo ops --op channel_capabilities`, `adovo strategy --input strategy.json --compare` (three scenarios), `adovo ops --op golden_replay` (22 synthetic scenarios).
+- **Strategy governance**: `strategy_version`, `strategy_retire`, `strategy_versions`, `source_review_live`.
+- **Execution & rights**: `native_pack`, `execution_receipt`, `rights_register`, `rights_evaluate`, `rights_fees`. Upload execution receipts only for PAUSED objects matching the pack; mismatches stay `NEEDS_REVIEW`.
+- **Results & learning**: `outcomes`, `strategy_learning`, `strategy_channel_factors`, `creative_baseline`, `attribution_profile`, `lead_funnel`, `incrementality_design`, `incrementality_eval`, `marginal_rebalance`.
+- **Read-only API connectors**: `adovo connector --provider instagram|youtube|x|douyin|tencent|xiaohongshu|bilibili --op <op> --account-id <id> --input <params.json>`. Credentials come only from environment (`ADOVO_META_ACCESS_TOKEN`, `ADOVO_GOOGLE_ACCESS_TOKEN` + `ADOVO_GOOGLE_DEV_TOKEN`, `ADOVO_X_ACCESS_TOKEN`, `ADOVO_OCEANENGINE_ACCESS_TOKEN`, `ADOVO_TENCENT_ACCESS_TOKEN`, `ADOVO_XHS_ACCESS_TOKEN`, `ADOVO_BILI_ACCESS_TOKEN`). These connectors block mutation-like paths. Use `connector_smoke` to persist smoke evidence; `injected_test` never implies live connectivity.
+- **Controlled write & L3**: `canary` requires production permission proof and a named human (`canary_confirmed_by`) for live candidates and never auto-activates. `l3_protocol`, `l3_evidence`, `l3_token` (CLI only), `l3_eval`, `l3_export` prepare and audit the external pilot. Real review also requires `real_world_session: true`, the current `token_nonce`, and `confirmation_phrase: "VERIFY_REAL_EXTERNAL_L3"`. Synthetic fixtures and MCP calls cannot pass L3.
 
 ## Minimal JSON Input Shapes (CLI)
 
 - **`mandate.json`**: `{"brand_name": "...", "storefront_platform": "shopify|shopline|shoplazza|woocommerce|custom", "storefront_domain": "shop.example.com", "currency": "USD", "channels": [{"channel": "meta", "account_id": "act_1"}], "daily_account_cap_minor": 50000, "arm_stop_loss_minor": 15000, "target_nc_cac_minor": 6500, "exclude_existing_customers_sha256": "<sha256-hex>"}` (include `exclude_existing_customers_sha256` before `stage`).
 - **`plan.json`**: `{"projection_id": "ang_...", "channel": "meta", "campaign_name": "...", "arms": [{"arm_id": "arm_1", "pain_node_id": "PR01_pain", "proof_mechanism": "defect_comparison", "creative_format": "video_9x16", "hook_headline": "...", "first_3s_script": "...", "primary_copy": "...", "offer_price_minor": 19900, "sku_id": "SKU-1", "landing_url": "https://shop.example.com/products/p", "daily_budget_minor": 10000}]}`
   - Allowed `proof_mechanism`: `defect_comparison`, `unboxing_ugc_demo`, `founder_walkthrough`, `cost_audit_calculator`, `advertorial_review`, `social_proof_case`.
-  - Allowed `creative_format`: `video_9x16`, `static_1x1`, `carousel_1x1`, `video_16x9`, `search_rsa`.
+  - `creative_format` is channel-specific; inspect `adovo channels` or the playbook. Examples include `note_image_text`, `note_video`, `wechat_article`, `live_stream`, `shopping_feed`, `video_9x16`, `static_1x1`, `carousel_1x1`, `video_16x9`, and `search_rsa`.
 - **`snaps.json`** (`check-match`): `{"<arm_id>": {"http_status": 200, "final_url": "<arm.tagged_url>", "html": "<html>...JSON-LD Product with InStock & matching price...</html>"}}`.
 - **`tel.json`** (`guard`): `{"<arm_id>": {"spend_minor": 15000, "verified_orders": 0, "sku_in_stock": false, "landing_http_status": 200}}`.
 - **`--gateway-csv`** (Stripe/PayPal): CSV with `Order ID` (or `Invoice Number`/`Reference`), `Type` (`charge`/`refund`/`dispute`) or `Status` (`refunded`/`disputed`), `Amount` (or `Amount Refunded`), `Fee`.

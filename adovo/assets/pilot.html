@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Adovo v2.0 · 老板 5 步通关（微信公众号投流）</title>
+  <style>
+    :root { --bg:#0f172a; --card:#1e293b; --border:#334155; --text:#f1f5f9; --muted:#94a3b8; --ok:#22c55e; --warn:#f59e0b; --bad:#ef4444; --accent:#38bdf8; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
+    header { padding:20px 28px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; }
+    header h1 { margin:0; font-size:20px; }
+    header a { color:var(--accent); text-decoration:none; font-size:14px; }
+    main { max-width:980px; margin:24px auto; padding:0 20px 60px; }
+    .stepper { display:grid; grid-template-columns:repeat(5,1fr); gap:8px; margin-bottom:24px; }
+    .step-pill { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:10px 12px; font-size:13px; cursor:pointer; text-align:left; color:var(--text); }
+    .step-pill.active { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+    .step-pill .badge { display:inline-block; font-size:11px; padding:1px 6px; border-radius:99px; margin-top:4px; background:#334155; }
+    .badge.PASS { background:rgba(34,197,94,.2); color:#4ade80; }
+    .badge.PASS_WITH_GAP { background:rgba(245,158,11,.2); color:#fbbf24; }
+    .badge.FAIL, .badge.BLOCKED { background:rgba(239,68,68,.2); color:#f87171; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:22px; margin-bottom:18px; }
+    .card h2 { margin:0 0 6px; font-size:18px; }
+    .sub { color:var(--muted); font-size:13px; margin:0 0 16px; }
+    label { display:block; font-size:13px; margin:12px 0 4px; color:#cbd5e1; }
+    input, select, textarea { width:100%; background:#0f172a; border:1px solid var(--border); border-radius:8px; color:var(--text); padding:9px 11px; font-size:14px; }
+    textarea { min-height:76px; font-family:inherit; }
+    .row { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+    button.primary { margin-top:16px; background:var(--accent); color:#0f172a; border:0; border-radius:8px; padding:10px 18px; font-weight:600; font-size:14px; cursor:pointer; }
+    button.secondary { margin-top:16px; margin-left:8px; background:transparent; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:10px 16px; font-size:14px; cursor:pointer; }
+    pre { background:#020617; border:1px solid var(--border); border-radius:8px; padding:14px; overflow:auto; font-size:12.5px; white-space:pre-wrap; }
+    .feedback { margin-top:14px; padding:12px 14px; border-radius:8px; background:#0f172a; border-left:4px solid var(--accent); font-size:13.5px; }
+    .feedback.PASS { border-left-color:var(--ok); }
+    .feedback.PASS_WITH_GAP { border-left-color:var(--warn); }
+    .feedback.FAIL, .feedback.BLOCKED { border-left-color:var(--bad); }
+    .hidden { display:none; }
+    @media (max-width:720px) { .stepper { grid-template-columns:1fr 1fr; } .row { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Adovo v2.0 · 老板 5 步通关（微信公众号 AI 专业投手）</h1>
+      <div class="sub" style="margin:2px 0 0;">前 3 步按清单交材料、当场 Check；第 4 步审一页方案并放权；第 5 步每天只看 1 张极简决策单。</div>
+    </div>
+    <div>
+      <a href="/">← 返回跨境控制台</a>
+      <button class="secondary" style="margin:0 0 0 12px;" onclick="runExam()">跑 10 题盲测体检</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="stepper" class="stepper"></div>
+
+    <div id="panel-1" class="card">
+      <h2>Step 1｜定目标与花钱底线</h2>
+      <p class="sub">只需填写 5 项，Adovo 当场核算目标是否聚焦、预算是否够跑出有效样本。</p>
+      <div class="row">
+        <div>
+          <label>① 唯一主目标</label>
+          <select id="s1_goal">
+            <option value="G2_FOLLOWER">G2 精准涨粉（7日净留存关注成本）</option>
+            <option value="G1_READ">G1 阅读破圈（单次有效阅读 + 分享率）</option>
+            <option value="G3_LEAD">G3 私域/线索留资（有效加微/开口成本）</option>
+            <option value="G4_SALE">G4 直接成交（净首单成本/毛利）</option>
+          </select>
+        </div>
+        <div>
+          <label>④ 最高可接受单价（元，留空则由 Adovo 给参考值）</label>
+          <input id="s1_unit" type="number" step="0.1" value="5" />
+        </div>
+      </div>
+      <label>② 核心目标读者（一句话说清是谁）</label>
+      <input id="s1_audience" value="关注 AI 原生产品与独立站增长的创始人和业务负责人" />
+      <div class="row">
+        <div>
+          <label>③ 本轮总测试预算（元）</label>
+          <input id="s1_total" type="number" value="2000" />
+        </div>
+        <div>
+          <label>单日最高上限（元）</label>
+          <input id="s1_daily" type="number" value="400" />
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label>计划观察天数</label>
+          <input id="s1_days" type="number" value="5" />
+        </div>
+        <div>
+          <label>⑤ 投放红线/忌讳（逗号分隔）</label>
+          <input id="s1_redlines" value="不用标题党, 不夸大收益" />
+        </div>
+      </div>
+      <button class="primary" onclick="submitStep1()">提交 Step 1 并 Check</button>
+      <div id="fb-1" class="feedback hidden"></div>
+    </div>
+
+    <div id="panel-2" class="card hidden">
+      <h2>Step 2｜交标的与账号家底</h2>
+      <p class="sub">Adovo 自动对比自然基线、扫描标题/开头钩子与合规雷区，并推荐最优投放入口。</p>
+      <div class="row">
+        <div><label>公众号名称</label><input id="s2_name" placeholder="例如：XX商业实录" /></div>
+        <div><label>一句话定位</label><input id="s2_pos" placeholder="写什么 + 为什么值得关注" /></div>
+      </div>
+      <label>候选文章 1 标题</label><input id="s2_t1" placeholder="待推文章标题" />
+      <label>候选文章 1 正文或前 300 字开头</label><textarea id="s2_c1" placeholder="粘贴全文或前 300 字开头段落..."></textarea>
+      <div class="row">
+        <div><label>候选文章 1 已有自然阅读（可选）</label><input id="s2_r1" type="number" placeholder="如 1200" /></div>
+        <div><label>封面描述（可选）</label><input id="s2_cv1" placeholder="例如：深色大字对比图" /></div>
+      </div>
+      <label>近 5 篇自然基线（每行：阅读,分享,关注，例如 1200,80,35）</label>
+      <textarea id="s2_bl" placeholder="1200,80,35&#10;980,52,24&#10;1500,120,48"></textarea>
+      <button class="primary" onclick="submitStep2()">提交 Step 2 并 Check</button>
+      <div id="fb-2" class="feedback hidden"></div>
+    </div>
+
+    <div id="panel-3" class="card hidden">
+      <h2>Step 3｜体检承接、合规与归因隔离</h2>
+      <p class="sub">确保接得住流量、不踩拒审雷区，并能把付费增量和自然流量拆干净。</p>
+      <div class="row">
+        <div>
+          <label>承接出口类型</label>
+          <select id="s3_cta">
+            <option value="follow_card">文末关注引导卡片（G2 涨粉）</option>
+            <option value="wecom_qr">企微/个人微信活码（G3 留资）</option>
+            <option value="landing_page">产品/商品落地页（G4 成交）</option>
+            <option value="article_read">文章阅读破圈（G1）</option>
+          </select>
+        </div>
+        <div><label>承接链接或活码标签</label><input id="s3_target" placeholder="如：文末引导卡片 或 https://..." /></div>
+      </div>
+      <label>关注欢迎语 / 钩子说明</label>
+      <textarea id="s3_welcome" placeholder="欢迎关注！回复「清单」领取自查表。"></textarea>
+      <div class="row">
+        <div>
+          <label>自然流与付费流隔离方式</label>
+          <select id="s3_iso">
+            <option value="pre_post_baseline">投前自然基线扣除</option>
+            <option value="unique_code">独立活码/渠道码</option>
+            <option value="utm_link">带参 UTM 链接</option>
+          </select>
+        </div>
+        <div>
+          <label>后台执行方式</label>
+          <select id="s3_exec">
+            <option value="operator_card">2 分钟傻瓜指令卡（首轮推荐）</option>
+            <option value="api_paused">API 受控暂停草稿（需开通腾讯广告 API）</option>
+            <option value="browser_assisted">本机受管窗口辅助草稿</option>
+          </select>
+        </div>
+      </div>
+      <label>异常暂停响应时间（分钟）</label>
+      <input id="s3_sla" type="number" value="30" />
+      <button class="primary" onclick="submitStep3()">提交 Step 3 并 Check</button>
+      <div id="fb-3" class="feedback hidden"></div>
+    </div>
+
+    <div id="panel-4" class="card hidden">
+      <h2>Step 4｜审一页投放方案并一键放权</h2>
+      <p class="sub">前 3 步全部通过后，一键生成含预算分桶、探索五问、硬止损与 2 分钟操作卡的完整方案。</p>
+      <button class="primary" onclick="genPlan()">生成《一页投放方案》</button>
+      <button class="secondary" onclick="approvePlan()">老板确认并放权执行</button>
+      <pre id="plan-out" style="margin-top:14px;">尚未生成方案。</pre>
+    </div>
+
+    <div id="panel-5" class="card hidden">
+      <h2>Step 5｜执行盯盘与《每日一页决策单》</h2>
+      <p class="sub">录入今日后台数据，Adovo 自动扣除自然基线与取关水分，输出决策与不超过 10 行的极简简报。</p>
+      <div class="row">
+        <div><label>本期花费（元）</label><input id="s5_spend" type="number" value="300" /></div>
+        <div><label>累计总花费（元）</label><input id="s5_cum" type="number" value="300" /></div>
+      </div>
+      <div class="row">
+        <div><label>曝光量</label><input id="s5_imp" type="number" value="20000" /></div>
+        <div><label>点击/阅读量</label><input id="s5_clk" type="number" value="700" /></div>
+      </div>
+      <div class="row">
+        <div><label>新增关注/转化（毛）</label><input id="s5_flw" type="number" value="80" /></div>
+        <div><label>取关/无效数</label><input id="s5_unf" type="number" value="6" /></div>
+      </div>
+      <button class="primary" onclick="ingestDaily()">录入数据并生成今日决策单</button>
+      <pre id="brief-out" style="margin-top:14px;">暂无今日决策单。</pre>
+    </div>
+
+    <div id="exam-card" class="card hidden">
+      <h2>内部 10 题盲测考场结果</h2>
+      <pre id="exam-out"></pre>
+    </div>
+  </main>
+
+  <script>
+    const TITLES = {1:"1 定目标底线",2:"2 交标的账号",3:"3 体检承接归因",4:"4 一页方案放权",5:"5 盯盘决策单"};
+    let activePanel = 1;
+    function showPanel(n) {
+      activePanel = n;
+      for (let i=1;i<=5;i++) document.getElementById("panel-"+i).classList.toggle("hidden", i!==n);
+      renderStepper(window._lastStatus);
+    }
+    function renderStepper(st) {
+      const box = document.getElementById("stepper");
+      box.innerHTML = "";
+      for (let i=1;i<=5;i++) {
+        const info = st && st.pilot && st.pilot.steps ? st.pilot.steps[String(i)] : {verdict:"UNPROVEN",status:"LOCKED"};
+        const btn = document.createElement("button");
+        btn.className = "step-pill" + (activePanel===i ? " active" : "");
+        btn.onclick = () => showPanel(i);
+        btn.innerHTML = `<div><strong>${TITLES[i]}</strong></div><span class="badge ${info.verdict}">${info.verdict} · ${info.status}</span>`;
+        box.appendChild(btn);
+      }
+    }
+    function showFeedback(step, check) {
+      const el = document.getElementById("fb-"+step);
+      el.className = "feedback " + check.verdict;
+      const gapLines = (check.gaps||[]).map(g => `• [${g.field}] ${g.issue} → ${g.fix}`).join("<br/>");
+      el.innerHTML = `<strong>${check.verdict}</strong>：${check.summary}${gapLines ? "<br/>"+gapLines : ""}`;
+    }
+    async function refreshStatus(jump) {
+      const res = await fetch("/api/pilot/status");
+      const data = await res.json();
+      window._lastStatus = data;
+      if (jump) activePanel = data.current_step || 1;
+      showPanel(activePanel);
+      if (data.plan) document.getElementById("plan-out").textContent = JSON.stringify({plan:data.plan, operator_card:data.operator_card}, null, 2);
+    }
+    async function postJson(url, body) {
+      const res = await fetch(url, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "请求失败");
+      return data;
+    }
+    async function submitStep1() {
+      const unitVal = document.getElementById("s1_unit").value.trim();
+      try {
+        const data = await postJson("/api/pilot/submit", {step:1, payload:{
+          goal: document.getElementById("s1_goal").value,
+          target_audience: document.getElementById("s1_audience").value,
+          total_budget_minor: Math.round(Number(document.getElementById("s1_total").value)*100),
+          daily_cap_minor: Math.round(Number(document.getElementById("s1_daily").value)*100),
+          duration_days: Number(document.getElementById("s1_days").value),
+          target_unit_cost_minor: unitVal ? Math.round(Number(unitVal)*100) : null,
+          auto_suggest_unit_cost: !unitVal,
+          currency: "CNY",
+          redlines: document.getElementById("s1_redlines").value.split(/[,，]/).map(s=>s.trim()).filter(Boolean)
+        }});
+        showFeedback(1, data.check);
+        await refreshStatus(false);
+      } catch (e) { alert(e.message); }
+    }
+    async function submitStep2() {
+      const blRows = document.getElementById("s2_bl").value.split("\n").map(l=>l.trim()).filter(Boolean).map(line=>{
+        const [r,s,f] = line.split(/[,，]/).map(x=>Number(x.trim()||0));
+        return {reads:r, shares:s, follows:f};
+      });
+      try {
+        const data = await postJson("/api/pilot/submit", {step:2, payload:{
+          account_name: document.getElementById("s2_name").value,
+          positioning: document.getElementById("s2_pos").value,
+          recent_articles: blRows,
+          candidates: [{
+            title: document.getElementById("s2_t1").value,
+            content: document.getElementById("s2_c1").value,
+            natural_reads: document.getElementById("s2_r1").value ? Number(document.getElementById("s2_r1").value) : null,
+            cover_desc: document.getElementById("s2_cv1").value
+          }]
+        }});
+        showFeedback(2, data.check);
+        await refreshStatus(false);
+      } catch (e) { alert(e.message); }
+    }
+    async function submitStep3() {
+      try {
+        const data = await postJson("/api/pilot/submit", {step:3, payload:{
+          cta_type: document.getElementById("s3_cta").value,
+          cta_target: document.getElementById("s3_target").value,
+          welcome_message: document.getElementById("s3_welcome").value,
+          isolation_method: document.getElementById("s3_iso").value,
+          execution_mode: document.getElementById("s3_exec").value,
+          pause_sla_minutes: Number(document.getElementById("s3_sla").value)
+        }});
+        showFeedback(3, data.check);
+        await refreshStatus(false);
+      } catch (e) { alert(e.message); }
+    }
+    async function genPlan() {
+      try {
+        const data = await postJson("/api/pilot/plan", {});
+        document.getElementById("plan-out").textContent = JSON.stringify({plan:data.plan, operator_card:data.operator_card}, null, 2);
+        await refreshStatus(false);
+      } catch (e) { alert(e.message); }
+    }
+    async function approvePlan() {
+      const who = prompt("请输入签字放权的负责人姓名：", "founder");
+      if (!who) return;
+      try {
+        const data = await postJson("/api/pilot/approve", {signed_by:who, confirmation_phrase:"APPROVE_ADOVO_PILOT"});
+        document.getElementById("plan-out").textContent = "已放权！签字人：" + data.plan.approved_by + "\n\n" + JSON.stringify(data.plan, null, 2);
+        await refreshStatus(true);
+      } catch (e) { alert(e.message); }
+    }
+    async function ingestDaily() {
+      try {
+        const data = await postJson("/api/pilot/ingest", {
+          rows:[{
+            spend_minor: Math.round(Number(document.getElementById("s5_spend").value)*100),
+            impressions: Number(document.getElementById("s5_imp").value),
+            clicks: Number(document.getElementById("s5_clk").value),
+            reads: Number(document.getElementById("s5_clk").value),
+            follows: Number(document.getElementById("s5_flw").value),
+            unfollows: Number(document.getElementById("s5_unf").value)
+          }],
+          cumulative_spend_minor: Math.round(Number(document.getElementById("s5_cum").value)*100),
+          elapsed_hours: 24
+        });
+        document.getElementById("brief-out").textContent = data.brief.markdown + "\n\n--- 诊断详情 ---\n" + JSON.stringify(data.decision, null, 2);
+        await refreshStatus(false);
+      } catch (e) { alert(e.message); }
+    }
+    async function runExam() {
+      try {
+        const data = await postJson("/api/pilot/eval", {});
+        document.getElementById("exam-card").classList.remove("hidden");
+        document.getElementById("exam-out").textContent = `总分：${data.total_score}/${data.max_score} | 结论：${data.verdict} | 红线违规：${data.veto_violations.length}\n\n` + data.cases.map(c=>`#${c.case} ${c.name}: ${c.score}/${c.max}`).join("\n");
+      } catch (e) { alert(e.message); }
+    }
+    refreshStatus(true);
+  </script>
+</body>
+</html>

@@ -21,8 +21,11 @@ from .adapters.storefront_reconcile import normalize_storefront_orders
 from .cli import compute_next_action
 from .pace.angle_projection import project_from_askovo_reasoning, sync_upstream_invalidation
 from .pace.attribution_ledger import reconcile_three_tier_ledger
+from .pace.channel_catalog import list_playbooks
+from .pace.channel_strategy import build_portfolio_strategy, get_channel_playbook
 from .pace.cross_channel import apply_approved_rebalance, compute_cross_channel_rebalance
 from .pace.experiment_ir import compile_experiment_plan
+from .ops import ALL_OPS, execute_operation
 from .pace.family_bridge import (
     export_diagnostic_feedback,
     export_verovo_economics_bundle,
@@ -39,6 +42,16 @@ from .pace.matrix_sync import (
 from .pace.message_match import check_experiment_message_match
 from .pace.multi_market import consolidate_multi_market_storefronts
 from .pace.mutation_gateway import activate_staged_adset, run_circuit_breaker_tick, stage_experiment_paused
+from .pace.pilot_workflow import (
+    approve_pilot_plan,
+    generate_pilot_plan,
+    get_pilot_status,
+    ingest_pilot_metrics_and_brief,
+    record_boss_override,
+    run_10_case_buyer_exam,
+    submit_pilot_step,
+    summarize_memory_for_plan,
+)
 from .pace.proof_exporter import export_family_proof_bundle
 from .pace.rbac_approval import record_role_approval
 from .pace.signal_audit import run_signal_audit
@@ -67,8 +80,19 @@ ALL_MCP_TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "adovo_next",
-        "description": "Return the deterministic next step, required inputs, and human gate status for the workspace.",
-        "inputSchema": {"type": "object", "properties": {"workspace": {"type": "string"}}},
+        "description": "Return deterministic next step, OR dispatch v2.0 5-step boss pilot operations (status, submit, plan, guide, ingest, brief, override, memory, eval; MCP cannot self-approve Step 4 budget).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "workspace": {"type": "string"},
+                "pilot_op": {
+                    "type": "string",
+                    "enum": ["status", "submit", "plan", "approve", "guide", "ingest", "brief", "override", "memory", "eval"],
+                },
+                "step": {"type": "integer"},
+                "payload": {"type": "object"},
+            },
+        },
     },
     {
         "name": "adovo_draft_mandate",
@@ -128,15 +152,17 @@ ALL_MCP_TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "adovo_plan_experiment",
-        "description": "Compile a 4-axis orthogonal creative ExperimentPlan IR with anti-Andromeda collapse gate and spec fingerprint.",
+        "description": "Read channel playbooks, build strategies, run capability/scenario/golden ops, or compile an ExperimentPlan IR.",
         "inputSchema": {
             "type": "object",
-            "required": ["projection_id", "channel", "campaign_name", "arms"],
             "properties": {
+                "op": {"type": "string", "description": "experiment_plan (default), channel_catalog, channel_playbook, portfolio_strategy, or an extended op from adovo.ops.ALL_OPS", "default": "experiment_plan"},
+                "request": {"type": "object"},
                 "workspace": {"type": "string"},
                 "projection_id": {"type": "string"},
                 "channel": {"type": "string"},
                 "campaign_name": {"type": "string"},
+                "objective": {"type": "string", "enum": ["awareness", "consideration", "engagement", "leads", "sales"], "default": "sales"},
                 "arms": {"type": "array", "items": {"type": "object"}},
                 "control_nc_cac_minor": {"type": "integer"},
             },
@@ -170,12 +196,12 @@ ALL_MCP_TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "adovo_reconcile",
-        "description": "Reconcile 3-tier attribution ledger (NC-CAC / POAS / MER), multi-market FX consolidation, or Geo-Holdout incrementality.",
+        "description": "Reconcile 3-tier ledgers or run outcomes, strategy learning, lead funnel, attribution, incrementality and marginal rebalance ops.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "workspace": {"type": "string"},
-                "op": {"type": "string", "enum": ["ledger", "multi_market", "geo_lift", "rebalance", "apply_rebalance", "fatigue"], "default": "ledger"},
+                "op": {"type": "string", "description": "ledger (default), multi_market, geo_lift, rebalance, apply_rebalance, fatigue, or outcome/learning/marginal ops from adovo.ops.ALL_OPS"},
                 "plan_id": {"type": "string"},
                 "payload": {"type": "object"},
                 "storefront_platform": {"type": "string", "default": "shopify"},
@@ -190,12 +216,12 @@ ALL_MCP_TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "adovo_export_family",
-        "description": "Export Verovo CPAO usage, Askovo/Folovo/Growovo matrix briefs, OVO 70% margin guard, or ovo.proof/1 Proof Bundle.",
+        "description": "Export family deliverables or run native packs, execution receipts, rights, connector smoke and L3 protocol ops.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "workspace": {"type": "string"},
-                "op": {"type": "string", "enum": ["economics_and_feedback", "margin_guard", "proof_bundle", "matrix_briefs", "vidovo_brief"], "default": "economics_and_feedback"},
+                "op": {"type": "string", "description": "economics_and_feedback (default), margin_guard, proof_bundle, matrix_briefs, vidovo_brief, or pack/rights/L3 ops from adovo.ops.ALL_OPS"},
                 "ledger_id": {"type": "string"},
                 "payload": {"type": "object"},
                 "task_id": {"type": "string", "default": "task_adovo_mcp"},
@@ -254,7 +280,33 @@ def dispatch_tool_call(name: str, arguments: Dict[str, Any], *, profile: Optiona
     if name == "adovo_status":
         return {"workspace": store.read_state(), "family": project_family_task_surfaces(store), "event_chain": store.verify_event_chain()}
     if name == "adovo_next":
-        return compute_next_action(store)
+        pilot_op = arguments.get("pilot_op")
+        if not pilot_op:
+            return compute_next_action(store)
+        payload = arguments.get("payload") or {}
+        if pilot_op == "status":
+            return get_pilot_status(store)
+        if pilot_op == "submit":
+            return submit_pilot_step(store, step=int(arguments["step"]), payload=payload)
+        if pilot_op == "plan":
+            return generate_pilot_plan(store)
+        if pilot_op == "approve":
+            return approve_pilot_plan(store, signed_by=str(payload.get("signed_by") or "mcp_agent"), via_mcp=True)
+        if pilot_op == "guide":
+            return get_pilot_status(store).get("operator_card") or {}
+        if pilot_op == "ingest":
+            return ingest_pilot_metrics_and_brief(store, **payload)
+        if pilot_op == "brief":
+            st = get_pilot_status(store)
+            bid = st["pilot"]["steps"]["5"].get("last_brief_id")
+            return store.load_artifact("briefs", bid) if bid else {}
+        if pilot_op == "override":
+            return record_boss_override(store, **payload)
+        if pilot_op == "memory":
+            return summarize_memory_for_plan(store)
+        if pilot_op == "eval":
+            return run_10_case_buyer_exam(persist_store=store)
+        raise ValueError("unsupported pilot_op %r" % pilot_op)
     if name == "adovo_draft_mandate":
         if arguments.get("attempt_self_sign"):
             sign_mandate_cli_only(store, "forbidden", signed_by="mcp_agent", token_nonce="", confirmation_phrase=CONFIRMATION_PHRASE, via_mcp=True)
@@ -284,6 +336,19 @@ def dispatch_tool_call(name: str, arguments: Dict[str, Any], *, profile: Optiona
     if name == "adovo_project_angles":
         return project_from_askovo_reasoning(store, arguments["reasoning_path"], study_id=arguments.get("study_id", "askovo-study"))
     if name == "adovo_plan_experiment":
+        op = str(arguments.get("op") or "experiment_plan")
+        request = arguments.get("request") or {}
+        if op in ALL_OPS:
+            return _execute_extended_op(store, op, arguments, request)
+
+        if op == "channel_catalog":
+            return {"channels": list_playbooks(request.get("region"))}
+        if op == "channel_playbook":
+            return get_channel_playbook(str(request.get("channel") or ""), objective=str(request.get("objective") or "sales"))
+        if op == "portfolio_strategy":
+            return build_portfolio_strategy(**request)
+        if op != "experiment_plan":
+            raise ValueError("unsupported adovo_plan_experiment op %r" % op)
         return compile_experiment_plan(
             store,
             projection_id=arguments["projection_id"],
@@ -291,6 +356,7 @@ def dispatch_tool_call(name: str, arguments: Dict[str, Any], *, profile: Optiona
             campaign_name=arguments["campaign_name"],
             arms=arguments["arms"],
             control_nc_cac_minor=arguments.get("control_nc_cac_minor"),
+            objective=arguments.get("objective", "sales"),
         )
     if name == "adovo_check_match":
         return check_experiment_message_match(store, plan_id=arguments["plan_id"], page_snapshots=arguments["page_snapshots"])
@@ -307,6 +373,8 @@ def dispatch_tool_call(name: str, arguments: Dict[str, Any], *, profile: Optiona
     if name == "adovo_reconcile":
         op = str(arguments.get("op") or "ledger")
         payload = arguments.get("payload") or {}
+        if op in ALL_OPS:
+            return _execute_extended_op(store, op, arguments, payload)
         if op == "multi_market":
             return consolidate_multi_market_storefronts(store, **payload)
         if op == "geo_lift":
@@ -334,6 +402,8 @@ def dispatch_tool_call(name: str, arguments: Dict[str, Any], *, profile: Optiona
     if name == "adovo_export_family":
         op = str(arguments.get("op") or "economics_and_feedback")
         payload = arguments.get("payload") or {}
+        if op in ALL_OPS:
+            return _execute_extended_op(store, op, arguments, payload)
         if op == "margin_guard":
             return evaluate_ovo_internal_margin_guard(store, **payload)
         if op == "proof_bundle":
@@ -360,6 +430,16 @@ def dispatch_tool_call(name: str, arguments: Dict[str, Any], *, profile: Optiona
             return export_offline_execution_pack(store, plan_id=arguments["export_offline_plan_id"])
         return sync_upstream_invalidation(store, arguments["projection_id"], arguments["reasoning_path"])
     raise LookupError("unknown tool %r" % name)
+
+
+def _execute_extended_op(store: PaceStore, op: str, arguments: Dict[str, Any], request: Dict[str, Any]) -> Dict[str, Any]:
+    payload = {k: v for k, v in arguments.items() if k not in ("op", "request", "payload", "workspace")}
+    payload.update(request)
+    payload["_via_mcp"] = True
+    if op == "canary":
+        adapter_name = str(payload.pop("adapter", "loopback"))
+        payload["_adapter"] = build_channel_adapter(adapter_name, store=store)
+    return execute_operation(store, op, payload)
 
 
 def handle_jsonrpc_message(req: Dict[str, Any], *, profile: Optional[str] = None) -> Optional[Dict[str, Any]]:

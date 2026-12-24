@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Adovo 多渠道规划与执行工作台</title>
+<style>
+body{font:14px/1.5 system-ui,-apple-system,sans-serif;margin:0;background:#f6f7f8;color:#17202a}main{max-width:1180px;margin:0 auto;padding:28px}h1{font-size:26px;margin:0 0 6px}nav a{margin-right:16px;color:#165dff}section{background:#fff;border:1px solid #d9dee5;padding:18px;margin-top:18px}textarea,select,input{font:inherit;padding:8px;border:1px solid #b8c2cc;width:100%;box-sizing:border-box}textarea{min-height:120px}button{padding:9px 14px;border:0;background:#17202a;color:#fff;cursor:pointer;margin:8px 8px 0 0}pre{white-space:pre-wrap;background:#f2f4f7;padding:12px;max-height:480px;overflow:auto}label{display:inline-block;margin:0 14px 8px 0}label input{width:auto}
+</style>
+</head>
+<body><main>
+<nav><a href="/">返回现有控制台</a><a href="/report.html">经营报告</a></nav>
+<h1>多渠道规划与执行工作台</h1>
+<p>目标与预算 → 方案比较 → 原生执行包 → 执行回执 → 结果事件</p>
+<section>
+<h2>1. 生成三种组合方案</h2>
+<label>目标 <select id="objective"><option value="sales">销售</option><option value="leads">线索</option><option value="awareness">触达</option><option value="consideration">考虑</option><option value="engagement">互动</option></select></label>
+<label>市场 <select id="region"><option value="CN">国内</option><option value="GLOBAL">海外</option></select></label>
+<label>币种 <input id="currency" value="CNY" size="6"></label>
+<label>日预算（最小单位）<input id="budget" type="number" value="100000"></label>
+<label>目标成本 <input id="target" type="number" value="10000"></label>
+<button onclick="runScenarios()">比较方案</button>
+<pre id="scenarios">尚未生成</pre>
+</section>
+<section>
+<h2>2. 读取渠道手册与生成执行包</h2>
+<label>渠道 <input id="channel" value="xiaohongshu"></label>
+<button onclick="loadPlaybook()">读取策略与来源</button>
+<label style="width:100%;margin-top:10px">执行包账户与设置 JSON<textarea id="settings">{"account_id":"offline-demo","miniprogram_appid":"wx-demo"}</textarea></label>
+<button onclick="buildPack()">基于当前最新计划生成执行包</button>
+<pre id="playbook">尚未读取</pre>
+</section>
+<section>
+<h2>3. 导入业务结果</h2>
+<label style="width:100%">OutcomeEvent JSON<textarea id="events">[{"channel":"xiaohongshu","source_record_id":"O-1","outcome_event":"new_customer_order","source_kind":"order_system","gross_amount_minor":19900,"currency":"CNY"}]</textarea></label>
+<button onclick="ingestEvents()">导入并对账</button>
+<pre id="outcomes">尚未导入</pre>
+</section>
+</main>
+<script>
+async function post(path, body){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw new Error(d.error||JSON.stringify(d));return d}
+function show(id,v){document.getElementById(id).textContent=JSON.stringify(v,null,2)}
+async function runScenarios(){try{show('scenarios',await post('/api/portfolio-scenarios',{objective:objective.value,region:region.value,currency:currency.value,daily_budget_minor:Number(budget.value),target_nc_cac_minor:Number(target.value),destination_type:'website'}))}catch(e){show('scenarios',{error:String(e)})}}
+async function loadPlaybook(){try{show('playbook',await post('/api/channel-playbook',{channel:channel.value,objective:objective.value}))}catch(e){show('playbook',{error:String(e)})}}
+async function buildPack(){try{const s=JSON.parse(settings.value);const dash=await (await fetch('/api/dashboard')).json();s.plan_id=dash.workspace.latest_plan_id;show('playbook',await post('/api/native-execution-pack',s))}catch(e){show('playbook',{error:String(e)})}}
+async function ingestEvents(){try{show('outcomes',await post('/api/outcomes',{currency:currency.value,raw_events:JSON.parse(events.value)}))}catch(e){show('outcomes',{error:String(e)})}}
+</script>
+</body></html>

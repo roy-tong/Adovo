@@ -18,6 +18,7 @@ from ..schemas import (
     utc_now_iso,
 )
 from ..store import PaceStore
+from .channel_catalog import normalize_channel
 
 CONFIRMATION_PHRASE = "APPROVE_ADOVO_MANDATE"
 
@@ -62,7 +63,7 @@ def create_draft_mandate(
 
     normalized_channels = []
     for item in channels:
-        ch = str(item.get("channel") or "").strip().lower()
+        ch = normalize_channel(str(item.get("channel") or ""))
         acct = str(item.get("account_id") or "").strip()
         if ch not in SUPPORTED_CHANNELS or not acct:
             raise ValueError("each channel requires valid channel (%s) and account_id" % "/".join(SUPPORTED_CHANNELS))

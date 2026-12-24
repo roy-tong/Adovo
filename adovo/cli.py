@@ -19,10 +19,14 @@ from .adapters.importers import (
 from .adapters.live_connectors import build_channel_adapter
 from .adapters.live_probe import probe_storefront_url
 from .adapters.notifier import dispatch_guard_alert
+from .adapters.connector_router import PROVIDERS, run_connector_read
 from .adapters.storefront_reconcile import normalize_storefront_orders
 from .demo import run_crossborder_demo
 from .pace.angle_projection import project_from_askovo_reasoning, sync_upstream_invalidation
 from .pace.attribution_ledger import reconcile_three_tier_ledger
+from .pace.channel_catalog import OBJECTIVES, list_playbooks
+from .pace.channel_strategy import build_portfolio_strategy, build_scenario_comparison, get_channel_playbook
+from .ops import ALL_OPS, execute_operation
 from .pace.cross_channel import apply_approved_rebalance, compute_cross_channel_rebalance
 from .pace.experiment_ir import compile_experiment_plan
 from .pace.family_bridge import (
@@ -45,11 +49,24 @@ from .pace.mutation_gateway import (
     run_circuit_breaker_tick,
     stage_experiment_paused,
 )
+from .pace.pilot_workflow import (
+    PILOT_CONFIRM_PHRASE,
+    approve_pilot_plan,
+    generate_pilot_plan,
+    get_pilot_status,
+    ingest_pilot_metrics_and_brief,
+    parse_wechat_metrics_csv,
+    record_boss_override,
+    run_10_case_buyer_exam,
+    run_wechat_pilot_demo,
+    submit_pilot_step,
+    summarize_memory_for_plan,
+)
 from .pace.proof_exporter import export_family_proof_bundle
 from .pace.rbac_approval import record_role_approval
 from .pace.signal_audit import run_signal_audit
 from .report_html import render_executive_html_report
-from .schemas import SUPPORTED_CHANNELS
+from .schemas import LIVE_API_CHANNELS, SUPPORTED_CHANNELS
 from .store import PaceStore
 
 
@@ -103,7 +120,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_probe.add_argument("--url", required=True)
     p_probe.add_argument("--no-persist", action="store_true", help="Do not persist probe artifact into workspace")
 
-    p_imp = sub.add_parser("import", help="Import Meta/Google/TikTok + Storefront + Stripe/PayPal CSVs and run bleed audit")
+    p_imp = sub.add_parser("import", help="Import CN/global ad reports + storefront + Stripe/PayPal CSVs and run bleed audit")
     p_imp.add_argument("--ad-csv", required=True)
     p_imp.add_argument("--channel", default="meta")
     p_imp.add_argument("--order-csv", required=True)
@@ -117,6 +134,23 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("status", help="Read workspace status, family task projection, and event chain health")
     sub.add_parser("next", help="Return deterministic next action for host agent")
+    p_channels = sub.add_parser("channels", help="List CN and global paid-media channels and execution modes")
+    p_channels.add_argument("--region", choices=("CN", "GLOBAL"), default="")
+    p_playbook = sub.add_parser("playbook", help="Read the objective-specific paid-media playbook for one channel")
+    p_playbook.add_argument("--channel", required=True)
+    p_playbook.add_argument("--objective", choices=OBJECTIVES, default="sales")
+    p_strategy = sub.add_parser("strategy", help="Build budget-aware channel strategies or compare three portfolio scenarios")
+    p_strategy.add_argument("--input", required=True)
+    p_strategy.add_argument("--compare", action="store_true")
+    p_ops = sub.add_parser("ops", help="Run extended strategy, execution, outcome, learning and L3 operations")
+    p_ops.add_argument("--op", required=True, choices=ALL_OPS)
+    p_ops.add_argument("--input", default="")
+    p_ops.add_argument("--adapter", choices=("loopback", *LIVE_API_CHANNELS), default="loopback")
+    p_conn = sub.add_parser("connector", help="Run a read-only platform API query (credentials from environment)")
+    p_conn.add_argument("--provider", required=True, choices=PROVIDERS)
+    p_conn.add_argument("--op", default="report")
+    p_conn.add_argument("--account-id", required=True)
+    p_conn.add_argument("--input", default="")
 
     p_mandate = sub.add_parser("mandate", help="Draft, issue token, or human-sign capital Mandate")
     m_sub = p_mandate.add_subparsers(dest="mandate_op", required=True)
@@ -145,26 +179,26 @@ def build_parser() -> argparse.ArgumentParser:
     p_stage = sub.add_parser("stage", help="Idempotently stage verified arms as PAUSED with readback verification")
     p_stage.add_argument("--plan-id", required=True)
     p_stage.add_argument("--match-id", required=True)
-    p_stage.add_argument("--adapter", choices=("loopback", *SUPPORTED_CHANNELS), default="loopback")
+    p_stage.add_argument("--adapter", choices=("loopback", *LIVE_API_CHANNELS), default="loopback")
     p_stage.add_argument("--account-id", default="")
 
     p_act = sub.add_parser("activate", help="Activate a PAUSED staged ad set with verified RBAC approval_id")
     p_act.add_argument("--claim-key", required=True)
     p_act.add_argument("--approval-id", required=True)
-    p_act.add_argument("--adapter", choices=("loopback", *SUPPORTED_CHANNELS), default="loopback")
+    p_act.add_argument("--adapter", choices=("loopback", *LIVE_API_CHANNELS), default="loopback")
     p_act.add_argument("--account-id", default="")
 
     p_guard = sub.add_parser("guard", help="Run circuit-breaker tick against live spend, live storefront probe & alerts")
     p_guard.add_argument("--telemetry", default="")
     p_guard.add_argument("--probe-live", action="store_true", help="Probe staged destination URLs live for stockout/HTTP errors")
-    p_guard.add_argument("--adapter", choices=("loopback", *SUPPORTED_CHANNELS), default="loopback")
+    p_guard.add_argument("--adapter", choices=("loopback", *LIVE_API_CHANNELS), default="loopback")
     p_guard.add_argument("--account-id", default="")
     p_guard.add_argument("--notify", choices=("none", "outbox", "feishu", "slack"), default="none")
     p_guard.add_argument("--webhook-url", default="")
 
     sub.add_parser("reconcile", help="Reconcile 3-tier attribution ledger (NC-CAC, NC-ROAS, POAS, MER)").add_argument("--input", required=True)
     sub.add_parser("fatigue", help="Evaluate creative fatigue, dark-funnel survey calibration & rotation actions").add_argument("--input", required=True)
-    sub.add_parser("rebalance", help="Compute Meta/Google/TikTok cross-channel POAS budget rebalance").add_argument("--input", required=True)
+    sub.add_parser("rebalance", help="Compute cross-channel verified-POAS budget rebalance").add_argument("--input", required=True)
 
     p_areb = sub.add_parser("apply-rebalance", help="Apply pending cross-channel rebalance with verified RBAC approval")
     p_areb.add_argument("--rebalance-id", required=True)
@@ -200,6 +234,36 @@ def build_parser() -> argparse.ArgumentParser:
     p_prf = sub.add_parser("export-proof", help="Export OVO Lab ovo.proof/1 financial proof bundle")
     p_prf.add_argument("--out-dir", required=True)
     p_prf.add_argument("--contract-id", default="adovo_period_close_v1")
+
+    p_pil = sub.add_parser("pilot", help="v2.0 80-point AI Media Buyer Boss 5-Step Walkthrough (WeChat MP & more)")
+    pil_sub = p_pil.add_subparsers(dest="pilot_op", required=True)
+    pil_sub.add_parser("status", help="Show current step, verdict, and prompt for boss")
+    p_psub = pil_sub.add_parser("submit", help="Submit Step 1, 2, or 3 deliverable JSON and run Check")
+    p_psub.add_argument("--step", type=int, choices=(1, 2, 3), required=True)
+    p_psub.add_argument("--input", required=True)
+    pil_sub.add_parser("plan", help="Generate Step 4 One-Page Plan & 2-min WeChat operator card")
+    p_papr = pil_sub.add_parser("approve", help="Boss sign-off for Step 4 plan")
+    p_papr.add_argument("--by", required=True)
+    p_papr.add_argument("--confirm", default=PILOT_CONFIRM_PHRASE)
+    p_papr.add_argument("--note", default="")
+    pil_sub.add_parser("guide", help="Print the 2-minute WeChat MP / Tencent Ads operator card")
+    p_ping = pil_sub.add_parser("ingest", help="Ingest daily metrics (JSON or CSV) and emit DailyBrief")
+    p_ping.add_argument("--input", required=True)
+    p_ping.add_argument("--format", choices=("auto", "json", "csv"), default="auto")
+    p_ping.add_argument("--cumulative-spend-minor", type=int, default=None)
+    p_ping.add_argument("--elapsed-hours", type=float, default=24.0)
+    p_ping.add_argument("--date", default="")
+    pil_sub.add_parser("brief", help="Show the latest one-page boss DailyBrief")
+    p_povr = pil_sub.add_parser("override", help="Record a boss override of Adovo's decision")
+    p_povr.add_argument("--decision-id", required=True)
+    p_povr.add_argument("--adovo-action", required=True)
+    p_povr.add_argument("--boss-action", required=True)
+    p_povr.add_argument("--reason", required=True)
+    p_povr.add_argument("--by", required=True)
+    pil_sub.add_parser("memory", help="Inspect longitudinal account memory & boss overrides")
+    pil_sub.add_parser("eval", help="Run automated 10-case blind media-buyer QA exam")
+    p_pdem = pil_sub.add_parser("demo", help="Run zero-network WeChat MP 5-step walkthrough demo")
+    p_pdem.add_argument("--out-dir", default="")
     return parser
 
 
@@ -255,7 +319,50 @@ def main(argv: Optional[List[str]] = None) -> int:
             _emit("\n".join(lines), as_json=False)
         return 0
 
+    if args.cmd == "channels":
+        _emit({
+            "channels": [
+                {
+                    "channel": p["channel"],
+                    "display_name": p["display_name"],
+                    "market": p["market"],
+                    "buying_platform": p["buying_platform"],
+                    "objectives": list(OBJECTIVES),
+                    "creative_formats": p["creative_formats"],
+                    "destination_types": p["destination_types"],
+                    "strategy_count": p["strategy_count"],
+                    "latest_strategy_source_at": p["latest_strategy_source_at"],
+                    "execution_mode": "live_api_or_offline" if p["channel"] in LIVE_API_CHANNELS else "offline_only",
+                    "reviewed_at": p["reviewed_at"],
+                }
+                for p in list_playbooks(args.region)
+            ]
+        })
+        return 0
+    if args.cmd == "playbook":
+        _emit(get_channel_playbook(args.channel, objective=args.objective))
+        return 0
+    if args.cmd == "strategy":
+        spec = _load_json_file(args.input)
+        compare = bool(args.compare or spec.pop("compare", False))
+        result = build_scenario_comparison(**spec) if compare else build_portfolio_strategy(**spec)
+        _emit(result)
+        return 0 if result["verdict"] in ("PASS", "PASS_WITH_GAP") else 1
+
     store = PaceStore(args.workspace or None)
+    if args.cmd == "ops":
+        payload = _load_json_file(args.input) if args.input else {}
+        if args.op == "canary":
+            payload["_adapter"] = build_channel_adapter(args.adapter, store=store)
+        result = execute_operation(store, args.op, payload)
+        _emit(result)
+        verdict = str(result.get("verdict") or "PASS")
+        return 0 if verdict in ("PASS", "PASS_WITH_GAP") else 1
+    if args.cmd == "connector":
+        payload = _load_json_file(args.input) if args.input else {}
+        result = run_connector_read(args.provider, account_id=args.account_id, op=args.op, params=payload)
+        _emit({"provider": args.provider, "op": args.op, "read_only": True, "results": result})
+        return 0
     if args.cmd == "status":
         _emit({"workspace": store.read_state(), "family": project_family_task_surfaces(store), "event_chain": store.verify_event_chain()})
         return 0
@@ -430,6 +537,77 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.cmd == "export-proof":
         _emit(export_family_proof_bundle(store, out_dir=args.out_dir, contract_id=args.contract_id))
         return 0
+    if args.cmd == "pilot":
+        if args.pilot_op == "demo":
+            target = Path(args.out_dir).resolve() if args.out_dir else Path(tempfile.mkdtemp(prefix="adovo-pilot-demo-"))
+            _emit(run_wechat_pilot_demo(target))
+            return 0
+        if args.pilot_op == "status":
+            _emit(get_pilot_status(store))
+            return 0
+        if args.pilot_op == "submit":
+            res = submit_pilot_step(store, step=args.step, payload=_load_json_file(args.input))
+            _emit(res)
+            return 0 if res["check"]["passed"] else 1
+        if args.pilot_op == "plan":
+            _emit(generate_pilot_plan(store))
+            return 0
+        if args.pilot_op == "approve":
+            _emit(approve_pilot_plan(store, signed_by=args.by, confirmation_phrase=args.confirm, note=args.note))
+            return 0
+        if args.pilot_op == "guide":
+            st = get_pilot_status(store)
+            _emit(st.get("operator_card") or {"error": "No Step 4 operator card generated yet."})
+            return 0 if st.get("operator_card") else 1
+        if args.pilot_op == "ingest":
+            src = Path(args.input).expanduser()
+            raw = src.read_text(encoding="utf-8-sig")
+            fmt = args.format
+            if fmt == "auto":
+                fmt = "csv" if src.suffix.lower() == ".csv" else "json"
+            if fmt == "csv":
+                rows = parse_wechat_metrics_csv(raw)
+                res = ingest_pilot_metrics_and_brief(
+                    store,
+                    rows=rows,
+                    cumulative_spend_minor=args.cumulative_spend_minor,
+                    elapsed_hours=args.elapsed_hours,
+                    date_label=args.date,
+                )
+            else:
+                data = json.loads(raw)
+                rows = data.get("rows") if isinstance(data, dict) else data
+                res = ingest_pilot_metrics_and_brief(
+                    store,
+                    rows=rows or [],
+                    cumulative_spend_minor=data.get("cumulative_spend_minor") if isinstance(data, dict) and data.get("cumulative_spend_minor") is not None else args.cumulative_spend_minor,
+                    elapsed_hours=float(data.get("elapsed_hours", args.elapsed_hours)) if isinstance(data, dict) else args.elapsed_hours,
+                    tracking_healthy=bool(data.get("tracking_healthy", True)) if isinstance(data, dict) else True,
+                    stop_confirmed=bool(data.get("stop_confirmed", True)) if isinstance(data, dict) else True,
+                    link_http_status=int(data.get("link_http_status", 200)) if isinstance(data, dict) else 200,
+                    policy_rejected=bool(data.get("policy_rejected", False)) if isinstance(data, dict) else False,
+                    date_label=str(data.get("date_label") or args.date) if isinstance(data, dict) else args.date,
+                )
+            _emit(res)
+            return 0
+        if args.pilot_op == "brief":
+            st = get_pilot_status(store)
+            bid = st["pilot"]["steps"]["5"].get("last_brief_id")
+            if not bid:
+                _emit({"error": "No DailyBrief generated yet."})
+                return 1
+            _emit(store.load_artifact("briefs", bid))
+            return 0
+        if args.pilot_op == "override":
+            _emit(record_boss_override(store, decision_id=args.decision_id, adovo_action=args.adovo_action, boss_action=args.boss_action, reason=args.reason, actor=args.by))
+            return 0
+        if args.pilot_op == "memory":
+            _emit(summarize_memory_for_plan(store))
+            return 0
+        if args.pilot_op == "eval":
+            rep = run_10_case_buyer_exam(persist_store=store)
+            _emit(rep)
+            return 0 if rep["verdict"] == "PASS" else 1
     return 1
 
 

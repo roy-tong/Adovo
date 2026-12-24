@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "adovo"
-version = "1.0.1"
+version = "2.0.0"
 description = "Adovo: Paid acquisition, storefront message-match gating, controlled ad staging, cross-channel POAS rebalancing, geo-lift incrementality, and interactive executive console for cross-border brands."
 readme = "README.md"
 requires-python = ">=3.9"

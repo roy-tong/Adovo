@@ -1,0 +1,109 @@
+"""Shared operation router for Adovo's extended planning, execution, outcome and L3 functions."""
+from __future__ import annotations
+
+import urllib.request
+from typing import Any, Dict, Mapping
+
+from .adapters.ads_channels import LoopbackAdPlatformAdapter
+from .adapters.read_base import record_connector_smoke
+from .pace.attribution_profiles import build_qualified_lead_funnel, create_attribution_profile
+from .pace.channel_capability import all_capability_profiles
+from .pace.channel_strategy import build_scenario_comparison
+from .pace.controlled_write import run_controlled_write_canary
+from .pace.creative_baseline import diagnose_creative_window
+from .pace.creative_rights import evaluate_creative_rights, record_creative_fees, register_creative_rights
+from .pace.execution_packs import build_native_execution_pack, record_execution_receipt
+from .pace.golden_replay import run_golden_replay
+from .pace.incrementality_design import create_incrementality_design, evaluate_incrementality_design
+from .pace.l3_acceptance import attach_l3_evidence, create_l3_pilot_protocol, evaluate_l3_pilot, export_l3_protocol_bundle, issue_l3_review_token
+from .pace.marginal_rebalance import compute_marginal_rebalance
+from .pace.outcomes import ingest_outcome_bundle
+from .pace.strategy_governance import (
+    list_strategy_versions, save_strategy_revision, source_review_report, supersede_or_retire_strategy,
+)
+from .pace.strategy_learning import channel_verified_performance_factors, compute_strategy_performance, save_strategy_performance
+from .store import PaceStore
+
+READ_OPS = ("channel_capabilities", "golden_replay")
+PLAN_OPS = ("channel_capabilities", "scenarios", "golden_replay", "strategy_versions")
+RECONCILE_OPS = ("outcomes", "strategy_learning", "strategy_channel_factors", "creative_baseline", "lead_funnel", "incrementality_design", "incrementality_eval", "marginal_rebalance")
+EXPORT_OPS = ("native_pack", "execution_receipt", "rights_register", "rights_evaluate", "rights_fees", "connector_smoke", "l3_protocol", "l3_evidence", "l3_eval", "l3_export")
+MISC_OPS = ("strategy_version", "strategy_retire", "source_review_live", "attribution_profile", "canary", "l3_token")
+ALL_OPS = tuple(dict.fromkeys(PLAN_OPS + RECONCILE_OPS + EXPORT_OPS + MISC_OPS))
+
+
+def _stored_rights(store: PaceStore) -> list[Dict[str, Any]]:
+    return [
+        store.load_artifact("exports", row["artifact_id"])
+        for row in store.list_artifacts("exports") if row["artifact_id"].startswith("crt_")
+    ]
+
+
+def execute_operation(store: PaceStore, op: str, payload: Mapping[str, Any]) -> Dict[str, Any]:
+    args = dict(payload)
+    adapter = args.pop("_adapter", None)
+    via_mcp = bool(args.pop("_via_mcp", False))
+    if op in ("golden_replay",):
+        return run_golden_replay()
+    if op in ("channel_capabilities",):
+        return {"schema": "adovo.channel-capability-collection/1", "channels": all_capability_profiles()}
+    if op == "strategy_version":
+        return save_strategy_revision(store, **args)
+    if op == "strategy_retire":
+        return supersede_or_retire_strategy(store, **args)
+    if op == "strategy_versions":
+        return {"schema": "adovo.strategy-version-history/1", "versions": list_strategy_versions(store, **args)}
+    if op == "source_review_live":
+        channel = args["channel"]
+
+        def fetch(url: str) -> tuple[int, str]:
+            with urllib.request.urlopen(url, timeout=10) as response:
+                return int(response.getcode()), response.read(200_000).decode("utf-8", errors="replace")
+
+        return source_review_report(channel, fetcher=fetch)
+    if op == "scenarios":
+        return build_scenario_comparison(**args)
+    if op == "native_pack":
+        return build_native_execution_pack(store, **args)
+    if op == "execution_receipt":
+        return record_execution_receipt(store, **args)
+    if op == "rights_register":
+        return register_creative_rights(store, **args)
+    if op == "rights_evaluate":
+        records = args.pop("records", None) or _stored_rights(store)
+        return evaluate_creative_rights(records, **args)
+    if op == "rights_fees":
+        return record_creative_fees(store, **args)
+    if op == "outcomes":
+        return ingest_outcome_bundle(store, **args)
+    if op == "strategy_learning":
+        return save_strategy_performance(store, **args) if args.pop("persist", False) else compute_strategy_performance(**args)
+    if op == "strategy_channel_factors":
+        return {"schema": "adovo.verified-performance-factors/1", "factors": channel_verified_performance_factors(**args)}
+    if op == "creative_baseline":
+        return diagnose_creative_window(**args)
+    if op == "attribution_profile":
+        return create_attribution_profile(store, **args)
+    if op == "lead_funnel":
+        return build_qualified_lead_funnel(**args)
+    if op == "incrementality_design":
+        return create_incrementality_design(store, **args)
+    if op == "incrementality_eval":
+        return evaluate_incrementality_design(store, **args)
+    if op == "marginal_rebalance":
+        return compute_marginal_rebalance(store, **args)
+    if op == "connector_smoke":
+        return record_connector_smoke(store, **args)
+    if op == "canary":
+        return run_controlled_write_canary(store, adapter=adapter or LoopbackAdPlatformAdapter(), **args)
+    if op == "l3_protocol":
+        return create_l3_pilot_protocol(store, **args)
+    if op == "l3_evidence":
+        return attach_l3_evidence(store, **args)
+    if op == "l3_token":
+        return issue_l3_review_token(store, via_mcp=via_mcp, **args)
+    if op == "l3_eval":
+        return evaluate_l3_pilot(store, via_mcp=via_mcp, **args)
+    if op == "l3_export":
+        return export_l3_protocol_bundle(store, via_mcp=via_mcp, **args)
+    raise ValueError("unknown Adovo extended op %r (allowed: %s)" % (op, ", ".join(ALL_OPS)))

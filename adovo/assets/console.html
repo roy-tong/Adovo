@@ -59,6 +59,7 @@
   </div>
   <div class="actions">
     <a class="btn btn-dark" href="/checkup">自助止血体检页</a>
+    <a class="btn btn-dark" href="/workbench">多渠道规划工作台</a>
     <a class="btn btn-dark" href="/report.html" target="_blank">老板盈利报告</a>
     <a class="btn btn-dark" href="/offline-pack.csv?platform=meta" download="adovo-meta-pack.csv">Meta 导表</a>
     <a class="btn btn-dark" href="/offline-pack.csv?platform=google" download="adovo-google-editor.csv">Google 导表</a>
@@ -76,7 +77,7 @@
 
 <div class="wrap">
   <div id="checkupBanner" class="banner">
-    <strong>公开自助止血体检模式 (/checkup)</strong>：输入独立站商品页链接，或粘贴/上传 Meta/Google/TikTok 广告表、独立站订单表与 Stripe/PayPal 退款拒付表，1 分钟算清平台虚高水分与立刻可止损金额。<a href="/" style="margin-left:8px;">进入完整五产品工作台 →</a>
+    <strong>公开自助止血体检模式 (/checkup)</strong>：输入独立站商品页链接，或粘贴/上传国内与海外平台广告表、独立站订单表与 Stripe/PayPal 退款拒付表，1 分钟算清平台虚高水分与立刻可止损金额。<a href="/" style="margin-left:8px;">进入完整五产品工作台 →</a>
   </div>
 
   <!-- TAB 1 -->
@@ -95,7 +96,7 @@
       <h2>上传或粘贴真实报表，1 分钟跑完止血与水分审计（支持中文 Excel BOM / Stripe / PayPal）</h2>
       <p class="lead">无需开放广告账户写权限，直接粘贴广告后台导出表、独立站订单表及可选支付网关退款/拒付表，立即核算真实新客回报与止损项。</p>
       <div class="row-form">
-        <select id="impChannel"><option value="meta">Meta Ads</option><option value="google">Google Ads</option><option value="tiktok">TikTok Ads</option></select>
+        <select id="impChannel"><option value="meta">Meta Ads</option><option value="google">Google Ads</option><option value="tiktok">TikTok Ads</option><option value="wechat_official">微信公众号</option><option value="xiaohongshu">小红书</option><option value="douyin">抖音</option><option value="wechat_channels">微信视频号</option><option value="bilibili">B 站</option><option value="instagram">Instagram</option><option value="youtube">YouTube</option><option value="x">X</option></select>
         <select id="impPlatform"><option value="shopify">Shopify</option><option value="shopline">Shopline</option><option value="shoplazza">店匠 Shoplazza</option><option value="woocommerce">WooCommerce</option></select>
         <input id="impBrands" type="text" value="apexrange, apex range" placeholder="品牌词（逗号分隔，用于抓品牌词截胡）">
         <button class="btn btn-outline" onclick="fillSampleCsv()">填入跨境实盘样例 CSV</button>
@@ -190,7 +191,7 @@
     </div>
 
     <div class="card">
-      <h2>跨渠道预算调仓提案 & RBAC 审批执行闭环（Meta / Google / TikTok）</h2>
+      <h2>跨渠道预算调仓提案与 RBAC 审批执行</h2>
       <p class="lead">生成提案后为待批状态（PENDING_HUMAN_APPROVAL）；必须凭财务或老板签发的有效 RBAC 审批单号才允许正式执行调仓。</p>
       <div class="row-form">
         <button class="btn btn-primary" onclick="runRebalance()">1. 生成跨渠道调仓提案</button>

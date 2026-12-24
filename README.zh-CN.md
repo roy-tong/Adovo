@@ -5,9 +5,9 @@
 
 面向跨境品牌与独立站团队的开源 AI 付费增长与转化核验服务。
 
-*边界：覆盖 Meta / Google / TikTok 追踪断链与水分审计、实时独立站在线探针、基于实证痛点的反折叠创意实验矩阵、独立站商品页（PDP / 软文页）库存与承诺对齐门禁、受控 `PAUSED` 草稿推送网关、跨渠道预算调仓、多国多币种汇总、地域增量实验（Geo-Holdout）、多角色审批、财务级 `ovo.proof/1` 核验包与本地浏览器交互体验台（`adovo serve`）。当前工程版本 `v1.0.0`（L1 全绿；真实外部客户账期 L3 商业验收推进中）。*
+*边界：覆盖公众号、小红书、抖音、视频号、B 站、Meta、Instagram、Google、YouTube、TikTok、X 的投流方法论与策略生成，以及 v2.0「80 分 AI 专业投手」老板 5 步通关流程（`adovo pilot` / `/pilot`）、账号长期记忆与老板纠偏账本、自动化 10 题盲测体检、追踪断链与水分审计、实时独立站在线探针、反折叠创意实验矩阵、商品页库存与承诺对齐门禁、受控 `PAUSED` 草稿推送网关、跨渠道预算调仓、多国多币种汇总、地域增量实验（Geo-Holdout）、多角色审批、财务级 `ovo.proof/1` 核验包与本地浏览器交互体验台（`adovo serve`：`/`、`/workbench`、`/pilot`）。当前工程版本 `v2.0.0`（L1/L2 验证通过；真实外部客户账期 L3 商业验收推进中）。*
 
-[OVO Lab 统一官网](https://roy-tong.github.io/ovo/) · [English](README.md) · [产品架构正本](../01-族级文档/研发交付/OVO-Adovo-跨境付费增长与独立站转化核验方案-v1-20261221.md)
+[OVO Lab 统一官网](https://roy-tong.github.io/ovo/) · [English](README.md) · [产品架构正本](../01-AI资料/族级文档/研发交付/OVO-Adovo-跨境付费增长与独立站转化核验方案-v1-20261221.md)
 
 **关注进展：** [X @elliwoodtong](https://x.com/elliwoodtong) · [加入 OVO Lab Discord](https://discord.gg/UqrM8MCXb)
 
@@ -16,7 +16,8 @@
 ```bash
 pip install -e .
 adovo demo           # 命令行跑通全套跨境独立站止血、断货熔断、净毛利对账与地域增量实测
-adovo serve          # 打开浏览器访问 http://127.0.0.1:8787 体验完整交互台与实时独立站体检
+adovo pilot demo     # 跑通 v2.0 公众号「老板 5 步通关」与 10 题盲测离线演示
+adovo serve          # 打开浏览器访问 http://127.0.0.1:8787（/ 控制台、/workbench 多渠道工作台、/pilot 5步通关）
 ```
 
 `adovo demo` 在本地运行一套跨境独立站合成夹具（Meta ASC + Google PMax/Search + TikTok Ads 交叉核对 Shopify 订单与 Stripe/PayPal 退款拒付结算单），依次校验 **PACE**（*Paid Acquisition & Conversion Engine*）七大确定性模块：
@@ -28,6 +29,22 @@ adovo serve          # 打开浏览器访问 http://127.0.0.1:8787 体验完整�
 5. **幂等受控投放写网关（`adovo stage` / `adovo guard`）**：强制 `PAUSED` 状态入库 + 独立回读核验 + 学习期 20% 扩量锁 + 断货/超损硬熔断。
 6. **三层分离净毛利归因（`adovo reconcile`）**：严格隔离平台自报 ROAS、独立站行为漏斗与扣除退款/拒付/COGS/运费/通道费后的新客首单净获客成本（`Verified NC-CAC`）及广告净毛利回报（`Verified POAS`）。
 7. **家族契约桥接（`adovo export-family`）**：向 **Verovo** 导出 `ovo.execution-usage/1` 与 `adovo.media-spend/1` 核算全成本 `CPAO`，向 **Askovo / Folovo / Growovo** 回写胜出痛点与承接瓶颈诊断。
+
+## 国内外平台投流策略
+
+先选业务结果，再生成对应渠道的计划结构、原生素材、转化回传与扩量规则：
+
+```bash
+adovo channels --region CN       # 公众号、小红书、抖音、视频号、B 站
+adovo channels --region GLOBAL   # Meta、Instagram、Google、YouTube、TikTok、X
+adovo playbook --channel xiaohongshu --objective leads
+adovo playbook --channel youtube --objective awareness
+adovo strategy --input strategy.json
+```
+
+策略库包含 **110 条原子策略，每个平台 10 条**，来源覆盖近期从业者文章、社媒/论坛讨论与官方资料。策略生成器按业务目标、承接方式和已有素材筛选渠道，根据目标获客成本限制同时测试的渠道数量，并用最小货币单位整数分完每日预算。实验臂可绑定 `strategy_ids`，策略与来源快照会进入离线执行包和投后对账。每份手册包含账户结构、创意、衡量、优化与止损规则。Meta / Google / TikTok 保留现有实时 API 连接器；全部渠道均可生成带平台检查单的离线执行包，并进入三层结果对账。
+
+完整方法、各平台打法、官方来源与 `strategy.json` 示例见[《国内外核心平台投流方法论》](docs/multichannel-paid-media-playbooks.md)。后续规划、工单及本轮执行状态见[《产品路线》](docs/multichannel-product-roadmap-20261224.md)、[《研发工单》](docs/multichannel-development-tickets-20261224.md)与[《研发执行记录》](docs/multichannel-development-execution-20261224.md)。
 
 ## 运行测试
 

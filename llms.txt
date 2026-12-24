@@ -2,12 +2,13 @@
 
 > Test what converts. Scale what pays back. / 测出真转化，放大真回款。
 
-- Product: Adovo (`v0.1.0`, engineering preview)
+- Product: Adovo (`v1.0.1`, engineering preview)
 - Family: OVO Lab (AI-Native Professional Services)
 - Structural Gap: Paid Growth & Capital Efficiency Gap
 - Deterministic Kernel: PACE (Paid Acquisition & Conversion Engine, Python 3.9+ stdlib)
 - Surfaces: CLI (`adovo`), MCP (`adovo-mcp`, 10-tool task profile), Skill (`skills/adovo/SKILL.md`)
-- Supported Ad Channels: Meta Ads (`meta`), Google Ads (`google`, Search/Shopping/PMax), TikTok Ads (`tiktok`), plus offline media-buyer upload packs (`adovo.offline-pack/1`)
+- Supported Ad Channels: WeChat Official Accounts (`wechat_official`), Xiaohongshu (`xiaohongshu`), Douyin (`douyin`), WeChat Channels (`wechat_channels`), Bilibili (`bilibili`), Meta (`meta`), Instagram (`instagram`), Google (`google`), YouTube (`youtube`), TikTok (`tiktok`) and X (`x`); live API adapters remain limited to Meta/Google/TikTok, with playbook-aware offline packs for every channel
+- Channel Methodology: `adovo channels`, `adovo playbook`, and `adovo strategy` share `adovo/pace/channel_catalog.py` and `channel_strategy.py`; MCP exposes the same operations through `adovo_plan_experiment.op`. The library has 110 atomic strategies (10 per channel) with dated official/practitioner/community sources; `experiment.arm.strategy_ids` bind strategies and source snapshots to plans, offline packs and reconciliation. Index: `docs/strategy-index.md`
 - Supported Storefront & Settlement Sources: Shopify, Shopline, Shoplazza, WooCommerce, Stripe, PayPal, HubSpot B2B SQLs
 - Core Capabilities:
   1. `SignalAudit` (`adovo.signal-audit/1`): Checkout redirect UTM/Click-ID survival, Pixel/CAPI `event_id` deduplication, brand-search & view-through inflation breakdown, new-customer vs repeat-buyer net cash calibration.
@@ -16,4 +17,6 @@
   4. `MessageMatchCheck` (`adovo.message-match/1`): Storefront PDP/Lander SKU stockout (`OutOfStock`) blocker, offer/price consistency, first-screen pain alignment, and ad policy compliance check.
   5. `AdMutationGateway` (`adovo.mutation-receipt/1`): Claim-key WAL idempotency, forced `PAUSED` creation, independent readback verification, 20% learning-phase budget ratchet, and automated stop-loss/stockout circuit breaker.
   6. `AttributionLedger` (`adovo.attribution-ledger/1`): Three-tier attribution (`platform_*`, `observed_*`, `verified_*`) measuring `NC-CAC`, `NC-ROAS`, `POAS`, and `MER`, bridging to Verovo `CPAO`.
+  7. `ChannelStrategy`: Objective-specific playbooks, destination and asset compatibility checks, budget-fragmentation guard, exact integer-minor portfolio allocation, and channel-aware experiment/offline-pack integration. Guide: `docs/multichannel-paid-media-playbooks.md`.
+  8. `Extended Workflow`: `adovo ops --op ...` and existing MCP tools' `op` route to `adovo/ops.py` covering capability profiles, strategy versions, 3-scenario comparison, native packs/receipts, rights, OutcomeEvent ledgers, strategy learning, creative baselines, attribution profiles, incrementality and marginal rebalance. Read-only API connectors cover Instagram, YouTube, X, Douyin, Tencent, Xiaohongshu and Bilibili (`adovo connector`). Console workbench: `/workbench`. Roadmap and execution status: `docs/multichannel-product-roadmap-20261224.md` and `docs/multichannel-development-execution-20261224.md`.
 - Social: X https://x.com/elliwoodtong | Discord https://discord.gg/UqrM8MCXb

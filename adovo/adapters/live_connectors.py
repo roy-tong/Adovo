@@ -552,9 +552,20 @@ def build_channel_adapter(
         if not adv:
             raise PermissionError("missing TikTok advertiser_id (pass --account-id or set ADOVO_TIKTOK_ADVERTISER_ID)")
         return TikTokAdsClient(advertiser_id=adv, transport=transport)
-    from ..schemas import SUPPORTED_CHANNELS
+    from ..schemas import LIVE_API_CHANNELS
 
     raise ValueError(
-        "unsupported adapter %r (allowed: %s)"
-        % (adapter_name, ", ".join(("loopback", *SUPPORTED_CHANNELS)))
+        "unsupported live adapter %r (allowed: %s); other playbook channels use export-offline"
+        % (adapter_name, ", ".join(("loopback", *LIVE_API_CHANNELS)))
     )
+
+
+def build_offline_wechat_adapter(adapter_name: str = "wechat_official", *, store: Any = None) -> Any:
+    """Resolve an offline-guided WeChat MP / Tencent Ads adapter without faking live API writes."""
+    from .wechat_mp import WeChatOfflineGuidedAdapter
+
+    name = (adapter_name or "wechat_official").strip().lower()
+    if name not in ("wechat_official", "wechat_mp", "tencent_ads"):
+        raise ValueError("unsupported offline WeChat adapter %r" % adapter_name)
+    state_file = (store.root / ("offline_%s_remote.json" % name)) if store is not None else None
+    return WeChatOfflineGuidedAdapter(channel=name, state_file=state_file)

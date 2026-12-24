@@ -45,6 +45,10 @@ class PaceStore:
             "mutations",
             "ledgers",
             "exports",
+            "pilot",
+            "memory",
+            "decisions",
+            "briefs",
         ):
             (self.root / subdir).mkdir(parents=True, exist_ok=True)
         self._init_db()

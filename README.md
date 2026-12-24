@@ -4,9 +4,9 @@
 
 Open-source AI paid acquisition, independent storefront conversion verification, and controlled ad experimentation for cross-border brands.
 
-*Scope: Meta / Google / TikTok tracking & waste audit, live storefront URL/stockout probe, orthogonal pain-driven creative experiments, controlled `PAUSED`-first staging & circuit breaker, cross-channel POAS rebalancing, multi-market FX consolidation, Geo-Holdout incrementality, RBAC approvals, `ovo.proof/1` financial proof bundles, and local interactive browser console (`adovo serve`). Engineering release `v1.0.0` (L1 verified; external live client L3 validation pending).*
+*Scope: CN + global channel playbooks for WeChat Official Accounts, Xiaohongshu, Douyin, WeChat Channels, Bilibili, Meta, Instagram, Google, YouTube, TikTok and X; 80-point AI Media Buyer Boss 5-Step Walkthrough (`adovo pilot` / `/pilot`), account memory & override ledger, automated 10-case QA exam, tracking & waste audit, live storefront URL/stockout probe, orthogonal pain-driven creative experiments, controlled `PAUSED`-first staging & circuit breaker, cross-channel POAS rebalancing, multi-market FX consolidation, Geo-Holdout incrementality, RBAC approvals, `ovo.proof/1` financial proof bundles, and local interactive browser console (`adovo serve` with `/`, `/workbench`, and `/pilot`). Engineering release `v2.0.0` (L1/L2 verified; external live client L3 validation pending).*
 
-[OVO Lab unified website](https://roy-tong.github.io/ovo/en.html) · [简体中文](README.zh-CN.md) · [Architecture & Family Spec](../01-族级文档/研发交付/OVO-Adovo-跨境付费增长与独立站转化核验方案-v1-20261221.md)
+[OVO Lab unified website](https://roy-tong.github.io/ovo/en.html) · [简体中文](README.zh-CN.md) · [Architecture & Family Spec](../01-AI资料/族级文档/研发交付/OVO-Adovo-跨境付费增长与独立站转化核验方案-v1-20261221.md)
 
 **Follow the build:** [X @elliwoodtong](https://x.com/elliwoodtong) · [Join the OVO Lab Discord](https://discord.gg/UqrM8MCXb)
 
@@ -17,7 +17,8 @@ Open-source AI paid acquisition, independent storefront conversion verification,
 ```bash
 pip install -e .
 adovo demo           # Run full v1.0 cross-border storefront demo offline
-adovo serve          # Open http://127.0.0.1:8787 to experience the interactive console & live URL probe
+adovo pilot demo     # Run zero-network v2.0 Boss 5-Step WeChat MP walkthrough & 10-case QA exam
+adovo serve          # Open http://127.0.0.1:8787 (/ console, /workbench multichannel, /pilot 5-step)
 ```
 
 `adovo demo` runs an offline cross-border independent storefront fixture (Meta ASC + Google PMax/Search + TikTok Ads against Shopify + Stripe/PayPal net settlements) through all seven **PACE** (*Paid Acquisition & Conversion Engine*) guards:
@@ -29,6 +30,22 @@ adovo serve          # Open http://127.0.0.1:8787 to experience the interactive 
 5. **Idempotent Ad Mutation Gateway (`adovo stage` / `adovo guard`)**: Stages approved experiments strictly as `PAUSED`, verifies independent readback, locks learning-phase budget jumps (>20%), and triggers automated stop-loss / stockout circuit breakers.
 6. **Three-Tier Net-Profit Attribution (`adovo reconcile`)**: Separates platform-claimed ROAS from storefront behavior and net settled cash (after refunds, chargebacks, COGS, shipping, and gateway fees) to report true **New-Customer CAC (`NC-CAC`)**, **`POAS`**, and **`MER`**.
 7. **OVO Family Interop (`adovo export-family`)**: Emits `ovo.execution-usage/1` (`financialized: false`) and `adovo.media-spend/1` for **Verovo** full-cost `CPAO`, plus `adovo.diagnostic-feedback/1` back to **Askovo**, **Folovo**, and **Growovo**.
+
+## CN + Global Channel Playbooks
+
+Choose the business outcome first, then generate a channel-specific campaign, native creative, measurement and scaling plan:
+
+```bash
+adovo channels --region CN
+adovo channels --region GLOBAL
+adovo playbook --channel xiaohongshu --objective leads
+adovo playbook --channel youtube --objective awareness
+adovo strategy --input strategy.json
+```
+
+The catalog ships **110 atomic strategies—10 per channel—with dated practitioner, community and official sources**. The portfolio strategy ranks compatible channels, caps budget fragmentation using your target acquisition cost, and allocates the exact daily budget in integer minor currency units. Every playbook covers account structure, creative, signal tracking, optimization and stop/scale rules. Experiment arms bind `strategy_ids` and retain source snapshots through offline execution and reconciliation. Meta / Google / TikTok retain their existing live API connectors; all channels support playbook-guided offline execution packs and three-tier outcome reconciliation.
+
+See the [operator guide with platform sources](docs/multichannel-paid-media-playbooks.md) for the methodology and a `strategy.json` example. Roadmap, tickets, and execution status: `docs/multichannel-product-roadmap-20261224.md`, `docs/multichannel-development-tickets-20261224.md`, and `docs/multichannel-development-execution-20261224.md`. Extended operations share `adovo/ops.py` via `adovo ops --op ...` and MCP `op` values.
 
 ## Run Tests
 

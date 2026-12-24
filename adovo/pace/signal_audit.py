@@ -15,7 +15,7 @@ from ..store import PaceStore
 from ..verdicts import aggregate_from_items
 
 REQUIRED_TRACKING_PARAMS = ("utm_source", "utm_medium", "utm_campaign", "utm_content")
-CLICK_ID_PARAMS = ("fbclid", "gclid", "ttclid")
+CLICK_ID_PARAMS = ("fbclid", "gclid", "ttclid", "twclid", "gdt_vid", "qz_gdt", "clickid")
 
 
 def _extract_params(url: str) -> Dict[str, List[str]]:
@@ -89,7 +89,7 @@ def run_signal_audit(
                 "priority": 1,
                 "action": "fix_checkout_param_persistence",
                 "recoverable_spend_minor": broken_pipe_spend_minor,
-                "detail": "Persist utm_content and fbclid/gclid/ttclid in first-party server cookie & Shopify/Shopline cart attributes before PayPal/ShopPay redirect.",
+                "detail": "Persist utm_content and every applicable channel click ID in first-party server storage and cart attributes before external checkout redirects.",
             }
         )
 

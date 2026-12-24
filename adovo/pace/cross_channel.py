@@ -1,4 +1,4 @@
-"""Cross-Channel Budget Rebalancer (adovo.rebalance-plan/1) across Meta, Google & TikTok."""
+"""Cross-Channel Budget Rebalancer across every registered planning channel."""
 from __future__ import annotations
 
 from typing import Any, Dict, List, Mapping, Optional, Sequence
@@ -12,6 +12,7 @@ from ..schemas import (
     utc_now_iso,
 )
 from ..store import PaceStore
+from .channel_catalog import normalize_channel
 from .mandate import require_active_signed_mandate
 from .rbac_approval import require_role_approval
 
@@ -35,7 +36,7 @@ def compute_cross_channel_rebalance(
 
     rows: List[Dict[str, Any]] = []
     for item in channel_performance:
-        ch = str(item.get("channel") or "").strip().lower()
+        ch = normalize_channel(str(item.get("channel") or ""))
         if ch not in SUPPORTED_CHANNELS:
             raise ValueError("unsupported channel %r" % ch)
         cur_daily = require_minor_int(int(item.get("current_daily_minor") or 0), "current_daily_minor")

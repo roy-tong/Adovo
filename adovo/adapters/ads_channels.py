@@ -1,4 +1,4 @@
-"""Meta, Google (Search/Shopping/PMax), and TikTok report normalizers, loopback adapter & offline pack."""
+"""Channel report normalizer, loopback adapter and playbook-aware offline execution packs."""
 from __future__ import annotations
 
 import csv
@@ -8,14 +8,15 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from ..file_lock import atomic_write_json
+from ..pace.channel_catalog import get_playbook, normalize_channel
 from ..pace.mutation_gateway import AdChannelTransportError
-from ..schemas import SCHEMA_OFFLINE_PACK, make_id, require_currency, utc_now_iso
+from ..schemas import LIVE_API_CHANNELS, SCHEMA_OFFLINE_PACK, make_id, require_currency, utc_now_iso
 from ..store import PaceStore
 
 
 def parse_ad_channel_csv(csv_text: str, *, channel: str, currency: str = "USD") -> List[Dict[str, Any]]:
-    """Normalize exported CSV reports from Meta Ads Manager, Google Ads (PMax/Search), or TikTok Ads."""
-    ch = channel.strip().lower()
+    """Normalize a supported channel's exported CSV report into canonical PACE rows."""
+    ch = normalize_channel(channel)
     curr = require_currency(currency)
     cleaned = csv_text.lstrip("\ufeff").strip()
     reader = csv.DictReader(io.StringIO(cleaned))
@@ -141,7 +142,7 @@ def export_offline_execution_pack(
     plan_id: str,
     negative_keywords: Optional[Sequence[str]] = None,
 ) -> Dict[str, Any]:
-    """Export zero-API media-buyer execution bundle for Meta Ads Manager, Google Ads Editor & TikTok."""
+    """Export a zero-API media-buyer bundle with channel-specific operating checks."""
     plan = store.load_artifact("plans", plan_id)
     if plan.get("status") != "READY":
         raise PermissionError("cannot export offline execution pack for non-READY plan %s" % plan_id)
@@ -164,15 +165,26 @@ def export_offline_execution_pack(
                 "destination_url": arm["tagged_url"],
                 "utm_content": arm["utm_content"],
                 "sku_id": arm["sku_id"],
+                "strategy_ids": list(arm.get("strategy_ids") or []),
             }
         )
 
+    playbook = get_playbook(plan["channel"])
     pack = {
         "schema": SCHEMA_OFFLINE_PACK,
         "pack_id": pack_id,
         "plan_id": plan_id,
         "plan_sha256": plan["plan_sha256"],
         "channel": plan["channel"],
+        "buying_platform": playbook["buying_platform"],
+        "execution_mode": "live_api_or_offline" if plan["channel"] in LIVE_API_CHANNELS else "offline_only",
+        "platform_playbook": {
+            "reviewed_at": playbook["reviewed_at"],
+            "creative_checklist": list(playbook["creative_method"]),
+            "measurement_checklist": list(playbook["measurement_method"]),
+            "optimization_checklist": list(playbook["optimization_method"]),
+            "sources": playbook["sources"],
+        },
         "currency": plan["currency"],
         "google_brand_negative_keywords": list(negative_keywords or []),
         "rows": rows,
