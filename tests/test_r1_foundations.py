@@ -26,6 +26,7 @@ from adovo.pace.strategy_governance import (
 from adovo.store import PaceStore
 from adovo.web_console import create_server
 from adovo.schemas import SUPPORTED_CHANNELS
+from tests.approval_testkit import approve_mandate
 
 
 class R1FoundationsTest(unittest.TestCase):
@@ -43,8 +44,7 @@ class R1FoundationsTest(unittest.TestCase):
             currency="CNY", channels=[{"channel": channel, "account_id": "acct_1"}],
             daily_account_cap_minor=100000, arm_stop_loss_minor=20000, target_nc_cac_minor=10000,
         )
-        token = issue_signoff_token(self.store, draft["mandate_id"])
-        sign_mandate_cli_only(self.store, draft["mandate_id"], signed_by="owner", token_nonce=token["nonce"], confirmation_phrase=CONFIRMATION_PHRASE)
+        approve_mandate(self.store, draft)
         reasoning = self.ws / "reasoning.json"
         reasoning.write_text(json.dumps({"chains": [{
             "chain_id": "R1C", "status": "validated", "scene": {"trigger": "换季"},

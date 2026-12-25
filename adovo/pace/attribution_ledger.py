@@ -12,7 +12,7 @@ from ..schemas import (
     utc_now_iso,
 )
 from ..store import PaceStore
-from .mandate import require_active_signed_mandate
+from .mandate import load_mandate_for_planning
 
 
 def _parse_arm_from_utm(utm_content: str) -> tuple[str, str]:
@@ -39,7 +39,7 @@ def reconcile_three_tier_ledger(
     mandate_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Build strictly separated Tier 1 (Platform), Tier 2 (Storefront Behavior), Tier 3 (Verified Net Profit) ledger."""
-    mandate = require_active_signed_mandate(store, mandate_id)
+    mandate = load_mandate_for_planning(store, mandate_id)
     plan = store.load_artifact("plans", plan_id)
     curr = assert_same_currency(
         [mandate["currency"]]

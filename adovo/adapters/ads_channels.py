@@ -52,6 +52,8 @@ def parse_ad_channel_csv(csv_text: str, *, channel: str, currency: str = "USD") 
 class LoopbackAdPlatformAdapter:
     """Deterministic local ad-platform adapter with optional on-disk state for cross-process CLI workflows."""
 
+    execution_mode = "simulation"
+
     def __init__(
         self,
         *,

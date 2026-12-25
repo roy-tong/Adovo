@@ -57,6 +57,8 @@ def hash_customer_emails_sha256(emails: Sequence[str]) -> List[str]:
 class MetaMarketingClient:
     """Meta Marketing API (Graph v21.0): read insights, sync buyer exclusion, PAUSED staging, readback, pause."""
 
+    execution_mode = "live_api"
+
     BASE_URL = "https://graph.facebook.com/v21.0"
 
     def __init__(
@@ -157,6 +159,8 @@ class MetaMarketingClient:
 
 class GoogleAdsClient:
     """Google Ads REST API (v18): Search/PMax GAQL read, brand negative keywords, PAUSED staging, pause."""
+
+    execution_mode = "live_api"
 
     BASE_URL = "https://googleads.googleapis.com/v18"
 
@@ -293,6 +297,8 @@ class GoogleAdsClient:
 
 class TikTokAdsClient:
     """TikTok Business API (v1.3): insights read, PAUSED adgroup staging, and pause circuit breaker."""
+
+    execution_mode = "live_api"
 
     BASE_URL = "https://business-api.tiktok.com/open_api/v1.3"
 

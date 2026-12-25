@@ -7,7 +7,7 @@
 
 *边界：覆盖公众号、小红书、抖音、视频号、B 站、Meta、Instagram、Google、YouTube、TikTok、X 共 11 个渠道、110 条带来源原子策略，以及 v2.0「80 分 AI 专业投手」老板 5 步通关流程（`adovo pilot` / `/pilot`）、无 API 渠道 2 分钟傻瓜操作卡 + CSV 净归因、账号长期记忆与老板纠偏账本、自动化 10 题盲测体检（`100/100`、0 红线违规）、追踪断链与水分审计、实时独立站在线探针、四层创意智能（`adovo creative` 评审量规、五轴创意 DNA 防同质化、漏斗诊断、DNA 胜率榜与国内外爆款图文方法论）、公众号 T+1 数据立方同步（`adovo pilot sync-datacube`）、反折叠创意实验矩阵、商品页库存与承诺对齐门禁、受控 `PAUSED` 草稿推送网关、跨渠道预算调仓、多国多币种汇总、地域增量实验（Geo-Holdout）、多角色审批、财务级 `ovo.proof/1` 核验包与本地浏览器交互体验台（`adovo serve`：`/`、`/workbench`、`/pilot`）。当前工程版本 `v2.1.0`（preview；L1/L2 验证通过；真实外部客户账期 L3 商业验收尚未通过，不宣称可委托）。*
 
-[OVO Lab 统一官网](https://roy-tong.github.io/ovo/) · [English](README.md) · [OVO Lab 共享契约](https://github.com/roy-tong/ovo-lab) · [平台投流手册](docs/multichannel-paid-media-playbooks.md)
+[OVO Lab 统一官网](https://roy-tong.github.io/ovo/) · [English](README.md) · [OVO Lab 共享契约](https://github.com/roy-tong/ovo-lab) · [平台投流手册](skills/adovo/references/multichannel-paid-media-playbooks.md)
 
 **关注进展：** [X @elliwoodtong](https://x.com/elliwoodtong) · [加入 OVO Lab Discord](https://discord.gg/UqrM8MCXb)
 
@@ -44,7 +44,7 @@ adovo strategy --input strategy.json
 
 策略库包含 **110 条原子策略，每个平台 10 条**，来源覆盖近期从业者文章、社媒/论坛讨论与官方资料。策略生成器按业务目标、承接方式和已有素材筛选渠道，根据目标获客成本限制同时测试的渠道数量，并用最小货币单位整数分完每日预算。实验臂可绑定 `strategy_ids`，策略与来源快照会进入离线执行包和投后对账。每份手册包含账户结构、创意、衡量、优化与止损规则。Meta / Google / TikTok 保留现有实时 API 连接器；全部渠道均可生成带平台检查单的离线执行包，并进入三层结果对账。
 
-完整方法、各平台打法、官方来源与 `strategy.json` 示例见[《国内外核心平台投流方法论》](docs/multichannel-paid-media-playbooks.md)。后续规划、工单及本轮执行状态见[《产品路线》](docs/multichannel-product-roadmap-20261224.md)、[《研发工单》](docs/multichannel-development-tickets-20261224.md)与[《研发执行记录》](docs/multichannel-development-execution-20261224.md)。
+完整方法、各平台打法、官方来源与 `strategy.json` 示例见[《国内外核心平台投流方法论》](skills/adovo/references/multichannel-paid-media-playbooks.md)。后续规划、工单及本轮执行状态见[《产品路线》](docs/multichannel-product-roadmap-20261224.md)、[《研发工单》](docs/multichannel-development-tickets-20261224.md)与[《研发执行记录》](docs/multichannel-development-execution-20261224.md)。
 
 ## 运行测试
 

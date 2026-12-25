@@ -45,7 +45,17 @@ from .pace.family_bridge import (
 )
 from .pace.fatigue_and_survey import evaluate_creative_fatigue_and_survey, export_vidovo_multi_aspect_brief
 from .pace.geo_lift import evaluate_geo_holdout_incrementality
-from .pace.mandate import create_draft_mandate, issue_signoff_token, sign_mandate_cli_only
+from .cli_support import (
+    AdovoArgumentParser,
+    CliUsageError,
+    emit_cli_error,
+    handle_approval_authority_cli,
+    handle_mandate_cli,
+    handle_skill_cli,
+    register_mandate_parsers,
+    register_support_parsers,
+)
+from .pace.creative_intelligence import CreativeDnaInputError
 from .pace.matrix_sync import (
     evaluate_ovo_internal_margin_guard,
     export_folovo_lander_briefs,
@@ -112,7 +122,7 @@ def _emit(payload: Any, as_json: bool = True) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="adovo", description="Adovo v%s PACE CLI: cross-border paid acquisition & storefront conversion verification." % __version__)
+    parser = AdovoArgumentParser(prog="adovo", description="Adovo v%s PACE CLI: cross-border paid acquisition & storefront conversion verification." % __version__)
     parser.add_argument("--version", action="version", version="adovo %s" % __version__)
     parser.add_argument("--workspace", default="", help="Workspace directory (defaults to ADOVO_HOME or ./.adovo)")
     sub = parser.add_subparsers(dest="cmd")
@@ -162,15 +172,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_conn.add_argument("--account-id", required=True)
     p_conn.add_argument("--input", default="")
 
-    p_mandate = sub.add_parser("mandate", help="Draft, issue token, or human-sign capital Mandate")
-    m_sub = p_mandate.add_subparsers(dest="mandate_op", required=True)
-    m_sub.add_parser("draft").add_argument("--spec", required=True)
-    m_sub.add_parser("token").add_argument("--mandate-id", required=True)
-    m_sign = m_sub.add_parser("sign")
-    m_sign.add_argument("--mandate-id", required=True)
-    m_sign.add_argument("--by", required=True)
-    m_sign.add_argument("--token", required=True)
-    m_sign.add_argument("--confirm", required=True)
+    register_mandate_parsers(sub)
+    register_support_parsers(sub)
 
     sub.add_parser("audit", help="Run 4-dimension cross-border Signal & Storefront Bleed Audit").add_argument("--input", required=True)
     p_proj = sub.add_parser("project-angles", help="Project angles read-only from Askovo product-reasoning.json")
@@ -299,8 +302,18 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = build_parser()
-    args = parser.parse_args(argv)
+    try:
+        parser = build_parser()
+        args = parser.parse_args(argv)
+    except CliUsageError as exc:
+        return emit_cli_error(exc)
+    try:
+        return _dispatch_main(args, parser)
+    except Exception as exc:
+        return emit_cli_error(exc)
+
+
+def _dispatch_main(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     if not args.cmd:
         parser.print_help()
         return 0
@@ -380,6 +393,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         _emit(result)
         return 0 if result["verdict"] in ("PASS", "PASS_WITH_GAP") else 1
 
+    if args.cmd == "approval-authority":
+        return handle_approval_authority_cli(args)
+    if args.cmd == "skill":
+        return handle_skill_cli(args)
+
     store = PaceStore(args.workspace or None)
     if args.cmd == "ops":
         payload = _load_json_file(args.input) if args.input else {}
@@ -453,13 +471,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         _emit({"written": str(out)})
         return 0
     if args.cmd == "mandate":
-        if args.mandate_op == "draft":
-            _emit(create_draft_mandate(store, **_load_json_file(args.spec)))
-        elif args.mandate_op == "token":
-            _emit(issue_signoff_token(store, args.mandate_id))
-        elif args.mandate_op == "sign":
-            _emit(sign_mandate_cli_only(store, args.mandate_id, signed_by=args.by, token_nonce=args.token, confirmation_phrase=args.confirm))
-        return 0
+        return handle_mandate_cli(store, args)
     if args.cmd == "audit":
         bundle = _load_json_file(args.input)
         orders = normalize_storefront_orders(bundle.get("storefront_orders", []), platform=bundle.get("storefront_platform", "shopify"), default_currency=bundle.get("currency", "USD"), gateway_settlements=bundle.get("gateway_settlements"))
@@ -666,8 +678,15 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 0 if res["verdict"] in ("PASS", "PASS_WITH_GAP") else 1
         if args.creative_op == "diversity":
             data = _load_json_file(args.input)
+            if isinstance(data, dict) and "creatives" not in data:
+                raise CreativeDnaInputError("diversity input object requires 'creatives' array", {
+                    "verdict": "FAIL", "input_count": 0, "valid_count": 0, "checked_count": 0,
+                    "rejected": [{"index": -1, "reasons": ["missing top-level key 'creatives'"]}],
+                    "rejected_indices": [-1], "rejected_count": 1,
+                    "message": "wrong top-level key: expected 'creatives'",
+                })
             items = data.get("creatives") if isinstance(data, dict) else data
-            res = check_creative_dna_diversity(items or [])
+            res = check_creative_dna_diversity(items)
             _emit(res)
             return 0 if res["verdict"] in ("PASS", "PASS_WITH_GAP") else 1
         if args.creative_op == "diagnose":

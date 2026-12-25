@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import tempfile
 from pathlib import Path
 from typing import Any, Dict
 
@@ -19,7 +22,8 @@ from .pace.family_bridge import (
 )
 from .pace.fatigue_and_survey import evaluate_creative_fatigue_and_survey, export_vidovo_multi_aspect_brief
 from .pace.geo_lift import evaluate_geo_holdout_incrementality
-from .pace.mandate import CONFIRMATION_PHRASE, create_draft_mandate, issue_signoff_token, sign_mandate_cli_only
+from .pace.approval_authority import ApprovalAuthority
+from .pace.mandate import attach_independent_approval, create_draft_mandate, submit_mandate_approval_request
 from .pace.matrix_sync import (
     evaluate_ovo_internal_margin_guard,
     export_folovo_lander_briefs,
@@ -36,8 +40,28 @@ from .store import PaceStore
 
 
 def run_crossborder_demo(workspace_dir: str | Path) -> Dict[str, Any]:
-    """Run an offline cross-border Shopify brand + Meta/Google/TikTok scenario across all v1.0 modules."""
+    """Run an offline cross-border demo; authority is an external test-realm controller."""
+    from .pace.mandate import simulation_trust_store_file
+
     ws = Path(workspace_dir).expanduser().resolve()
+    sim_ts_path = simulation_trust_store_file(ws)
+    # Keep simulation signing key in a separate temp authority store outside the workspace;
+    # only the simulation trust anchor (public key + authority path) sits in the workspace.
+    auth_tmp = Path(tempfile.mkdtemp(prefix="adovo-demo-authority-"))
+    prev_trust = os.environ.get("ADOVO_TRUST_STORE")
+    try:
+        auth = ApprovalAuthority(str(auth_tmp / "authority"), realm="synthetic_test")
+        auth.enroll_in_trust_store(trust_store=str(sim_ts_path))
+        os.environ["ADOVO_TRUST_STORE"] = str(sim_ts_path)
+        return _run_crossborder_demo_inner(ws, Path(auth.home), sim_ts_path)
+    finally:
+        if prev_trust is None:
+            os.environ.pop("ADOVO_TRUST_STORE", None)
+        else:
+            os.environ["ADOVO_TRUST_STORE"] = prev_trust
+
+
+def _run_crossborder_demo_inner(ws: Path, authority_home: Path, trust_store_path: Path) -> Dict[str, Any]:
     store = PaceStore(ws)
 
     # 1. Human-signed cross-border Mandate
@@ -62,14 +86,13 @@ def run_crossborder_demo(workspace_dir: str | Path) -> Dict[str, Any]:
         exclude_existing_customers_sha256="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         banned_claims=["instant miracle", "zero defect forever"],
     )
-    tok = issue_signoff_token(store, draft["mandate_id"])
-    mandate = sign_mandate_cli_only(
-        store,
-        draft["mandate_id"],
-        signed_by="demo_founder",
-        token_nonce=tok["nonce"],
-        confirmation_phrase=CONFIRMATION_PHRASE,
+    req = submit_mandate_approval_request(
+        store, draft["mandate_id"], authority_home=str(authority_home), task_id="demo_crossborder_task"
     )
+    approver_token = (authority_home / "bootstrap-approver-token").read_text(encoding="utf-8").strip()
+    auth = ApprovalAuthority(str(authority_home), create=False)
+    receipt = auth.approve(req["request_id"], approver_token=approver_token, ttl_seconds=3600)
+    mandate = attach_independent_approval(store, draft["mandate_id"], receipt=receipt, trust_store=str(trust_store_path))
 
     # 2. 60-day Signal & Storefront Bleed Audit
     norm_hist_orders = normalize_storefront_orders(

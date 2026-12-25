@@ -29,7 +29,7 @@ from ..schemas import (
 from ..store import PaceStore
 from ..verdicts import aggregate_from_items, is_passing
 from .account_memory import load_or_init_account_memory, summarize_memory_for_plan, update_account_memory
-from .creative_intelligence import check_creative_dna_diversity, validate_and_store_creative_review
+from .creative_intelligence import DNA_AXES, check_creative_dna_diversity, validate_and_store_creative_review
 
 PILOT_STATE_ID = "current_pilot"
 PILOT_CONFIRM_PHRASE = "APPROVE_ADOVO_PILOT"
@@ -321,7 +321,14 @@ def _check_step_2(store: PaceStore, pilot: Dict[str, Any], payload: Mapping[str,
                 )
             sc = score_wechat_article(art, baseline=baseline, goal=s1["goal"], extra_banned=s1.get("redlines"), creative_review=attached_review)
             scored_candidates.append(sc)
-        dna_div = check_creative_dna_diversity(scored_candidates)
+        dna_ready = [
+            c for c in scored_candidates
+            if isinstance(c.get("creative_dna"), Mapping)
+            and all(str(c["creative_dna"].get(ax) or "").strip() for ax in DNA_AXES)
+        ]
+        dna_div = check_creative_dna_diversity(dna_ready) if dna_ready else {
+            "verdict": "UNCHECKED", "collision_count": 0, "valid_count": 0, "input_count": len(scored_candidates),
+        }
         if dna_div["collision_count"] > 0:
             checks.append({"id": "S2-DNA-COLLISION", "severity": "warning", "verdict": "PASS_WITH_GAP", "summary": "检测到 %d 组候选文章创意 DNA 高度同质，建议拉开钩子或叙事结构差异。" % dna_div["collision_count"]})
         best = max(scored_candidates, key=lambda x: x["readiness_score"])

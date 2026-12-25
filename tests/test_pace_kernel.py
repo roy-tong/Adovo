@@ -29,6 +29,7 @@ from adovo.pace.mandate import (
     issue_signoff_token,
     require_active_signed_mandate,
     sign_mandate_cli_only,
+    submit_mandate_approval_request,
 )
 from adovo.pace.message_match import check_experiment_message_match
 from adovo.pace.mutation_gateway import (
@@ -40,6 +41,7 @@ from adovo.pace.mutation_gateway import (
 from adovo.pace.signal_audit import run_signal_audit
 from adovo.schemas import assert_same_currency, require_minor_int
 from adovo.store import PaceStore
+from tests.approval_testkit import approve_mandate
 
 
 class PaceKernelTest(unittest.TestCase):
@@ -66,14 +68,7 @@ class PaceKernelTest(unittest.TestCase):
             exclude_existing_customers_sha256=exclusion_hash,
             banned_claims=["magic cure"],
         )
-        tok = issue_signoff_token(self.store, draft["mandate_id"])
-        return sign_mandate_cli_only(
-            self.store,
-            draft["mandate_id"],
-            signed_by="roy",
-            token_nonce=tok["nonce"],
-            confirmation_phrase=CONFIRMATION_PHRASE,
-        )
+        return approve_mandate(self.store, draft)
 
     def _write_reasoning(self, status_2: str = "validated") -> Path:
         p = self.ws / "product-reasoning.json"
@@ -133,24 +128,21 @@ class PaceKernelTest(unittest.TestCase):
             arm_stop_loss_minor=10000,
             target_nc_cac_minor=4000,
         )
-        tok = issue_signoff_token(self.store, draft["mandate_id"])
+        req = submit_mandate_approval_request(self.store, draft["mandate_id"])
         with self.assertRaises(PermissionError):
             sign_mandate_cli_only(
-                self.store,
-                draft["mandate_id"],
-                signed_by="agent",
-                token_nonce=tok["nonce"],
-                confirmation_phrase=CONFIRMATION_PHRASE,
-                via_mcp=True,
+                self.store, draft["mandate_id"], signed_by="agent",
+                token_nonce="any", confirmation_phrase=CONFIRMATION_PHRASE, via_mcp=True,
             )
-        signed = sign_mandate_cli_only(
-            self.store,
-            draft["mandate_id"],
-            signed_by="roy",
-            token_nonce=tok["nonce"],
-            confirmation_phrase=CONFIRMATION_PHRASE,
-        )
+        # Even non-MCP self-sign without an authority receipt is refused.
+        with self.assertRaises(PermissionError):
+            sign_mandate_cli_only(
+                self.store, draft["mandate_id"], signed_by="agent",
+                token_nonce="any", confirmation_phrase=CONFIRMATION_PHRASE,
+            )
+        signed = approve_mandate(self.store, draft)
         self.assertEqual("HUMAN_SIGNED", signed["status"])
+        self.assertEqual("independent_approval_authority", signed["signature"]["method"])
 
         # Tamper with daily_account_cap_minor on disk
         path = self.store.root / "mandates" / ("%s.json" % signed["mandate_id"])

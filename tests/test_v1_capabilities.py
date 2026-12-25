@@ -34,6 +34,7 @@ from adovo.pace.proof_exporter import export_family_proof_bundle
 from adovo.pace.rbac_approval import record_role_approval
 from adovo.store import PaceStore
 from adovo.web_console import create_server
+from tests.approval_testkit import approve_mandate
 
 
 class AdovoV1CapabilitiesTest(unittest.TestCase):
@@ -168,8 +169,7 @@ class AdovoV1CapabilitiesTest(unittest.TestCase):
             min_poas_x100=130,
             max_scale_step_pct=20,
         )
-        tok = issue_signoff_token(self.store, draft["mandate_id"])
-        sign_mandate_cli_only(self.store, draft["mandate_id"], signed_by="roy", token_nonce=tok["nonce"], confirmation_phrase=CONFIRMATION_PHRASE)
+        approve_mandate(self.store, draft)
 
         rebal = compute_cross_channel_rebalance(
             self.store,

@@ -17,7 +17,7 @@ from ..schemas import (
     utc_now_iso,
 )
 from ..store import PaceStore
-from .mandate import require_active_signed_mandate
+from .mandate import load_mandate_for_planning
 
 
 def export_verovo_economics_bundle(
@@ -40,7 +40,7 @@ def export_verovo_economics_bundle(
     mandate_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Export Verovo-compatible unpriced ovo.execution-usage/1 + currency-strict adovo.media-spend/1."""
-    mandate = require_active_signed_mandate(store, mandate_id)
+    mandate = load_mandate_for_planning(store, mandate_id)
     ledger = store.load_artifact("ledgers", ledger_id)
     now = utc_now_iso()
     t_in = int(tokens_in) if tokens_in is not None else int(model_tokens)
@@ -124,7 +124,7 @@ def export_diagnostic_feedback(
     mandate_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Generate reverse diagnostic feedback for Askovo (pain chain), Folovo (PDP/content), and Growovo (organic)."""
-    mandate = require_active_signed_mandate(store, mandate_id)
+    mandate = load_mandate_for_planning(store, mandate_id)
     ledger = store.load_artifact("ledgers", ledger_id)
     target_cac = int(mandate["targets"]["target_nc_cac_minor"])
     min_poas = float(mandate["targets"]["min_poas_x100"]) / 100.0

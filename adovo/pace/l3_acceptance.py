@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 from ..file_lock import atomic_write_json
 from ..schemas import make_id, utc_now_iso
 from ..store import PaceStore
-from .mandate import require_active_signed_mandate
+from .mandate import load_mandate_for_planning
 
 REQUIRED_EVIDENCE = ("mandate", "execution_receipt", "orders", "settlements", "anomaly_log", "customer_acceptance")
 
@@ -28,7 +28,7 @@ def create_l3_pilot_protocol(
     cn_scenario: Mapping[str, Any],
     mandate_id: str,
 ) -> Dict[str, Any]:
-    mandate = require_active_signed_mandate(store, mandate_id)
+    mandate = load_mandate_for_planning(store, mandate_id)
     normalized = {}
     for key, spec in (("global_storefront", global_scenario), ("cn_business", cn_scenario)):
         missing = [field for field in ("customer_name", "objective", "control_definition", "success_rule", "stop_rule", "maturation_days", "currency") if spec.get(field) in (None, "")]

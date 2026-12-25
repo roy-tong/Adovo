@@ -23,8 +23,8 @@ from ..store import PaceStore
 from ..verdicts import aggregate_from_items, is_passing
 from .account_memory import load_or_init_account_memory, update_account_memory
 from .creative_playbooks import get_creative_playbook, resolve_creative_platform
+from .creative_dna_gate import DNA_AXES, CreativeDnaInputError, check_creative_dna_diversity
 
-DNA_AXES = ("audience_hook", "pain_angle", "narrative_type", "visual_format", "cta_pattern")
 
 PLATFORM_RUBRICS: Dict[str, Dict[str, Any]] = {
     "wechat_official": {
@@ -32,9 +32,9 @@ PLATFORM_RUBRICS: Dict[str, Dict[str, Any]] = {
         "label": "微信公众号（文章 + 封面图）",
         "media_inputs_expected": ["full_article_text", "title", "cover_image_or_frame"],
         "dimensions": [
-            {"id": "cold_traffic_entry", "label": "冷流量入口力（标题前18字 + 封面图视觉可读性）", "weight": 25},
-            {"id": "opening_retention", "label": "前200字留存钩子（冷读者10秒内看懂相关性）", "weight": 20},
-            {"id": "social_currency", "label": "社交分享货币（转发价值 / 停投回流乘数潜力）", "weight": 20},
+            {"id": "cold_traffic_entry", "label": "冷流量入口力（普适反常识标题前18字 + 极简无杂字自解释封面）", "weight": 25},
+            {"id": "opening_retention", "label": "前200字留存钩子（顺悬念推进、零陌生内部词、10秒看懂相关性）", "weight": 20},
+            {"id": "social_currency", "label": "社交分享货币（口语简洁度 / 逻辑闭环 / 转发价值）", "weight": 20},
             {"id": "cta_naturalness", "label": "承接自然度（关注/加微/卖货钩子顺畅度）", "weight": 15},
             {"id": "contextual_throttle_risk", "label": "语境级隐性限流安全度（5=低风险，1=极易卡量拒审）", "weight": 20},
         ],
@@ -113,6 +113,7 @@ def build_review_rubric(platform: str = "wechat_official", *, account_context: O
             "每个评分维度(1-5分)必须附带原文句子或画面/时间戳的 evidence_quote，禁止空泛评价。",
             "严禁将此评审包装为爆款预测；本评估用于排雷、定位具体短板、保多样性与本账号历史校准。",
             "评审时必须严格对照本市场（%s）和本平台（%s）的好图/好文范式，严禁把中国与海外平台审美混用。" % (pb["region"], pb["platform"]),
+            "实查封面图时必须严审：是否混入多余眉标/副标/署名或未读正文就看不懂的孤立数字，以及是否与标题形成真正吸引点击的简洁表达。",
             "若发现语境级隐性限流风险（如敏感大厂主语、暗示收益、擦边引流），必须在 contextual_risks 中给出无损替换句。",
         ],
         "account_calibration_context": dict(account_context or {}),
@@ -187,36 +188,6 @@ def _dna_fingerprint(dna: Mapping[str, Any]) -> Dict[str, str]:
             raise ValueError("creative_dna missing required axis %r" % axis)
         cleaned[axis] = val
     return cleaned
-
-
-def check_creative_dna_diversity(creatives: Sequence[Mapping[str, Any]], *, max_shared_axes: int = 3) -> Dict[str, Any]:
-    """Conceptual anti-collapse gate: catch paraphrased clones sharing >= 4/5 Creative DNA axes."""
-    items = [c for c in creatives if isinstance(c.get("creative_dna"), Mapping)]
-    collisions: List[Dict[str, Any]] = []
-    for i in range(len(items)):
-        for j in range(i + 1, len(items)):
-            a, b = items[i], items[j]
-            da = a["creative_dna"]
-            db = b["creative_dna"]
-            shared = [ax for ax in DNA_AXES if str(da.get(ax) or "").strip().lower() and str(da.get(ax) or "").strip().lower() == str(db.get(ax) or "").strip().lower()]
-            if len(shared) > max_shared_axes:
-                collisions.append({
-                    "id_a": str(a.get("creative_id") or a.get("arm_id") or ("item_%d" % (i + 1))),
-                    "id_b": str(b.get("creative_id") or b.get("arm_id") or ("item_%d" % (j + 1))),
-                    "shared_axes_count": len(shared),
-                    "shared_axes": shared,
-                    "severity": "error",
-                    "verdict": "FAIL",
-                    "summary": "概念级同质碰撞（%d/5 个 DNA 维度相同：%s），即使换词也可能被平台检索层折叠。" % (len(shared), ", ".join(shared)),
-                    "suggestion": "至少改变 2 个核心维度（如更换视觉形态、钩子类型或证明机制）再同时测试。",
-                })
-    verdict = aggregate_from_items(collisions)
-    return {
-        "checked_count": len(items),
-        "collision_count": len(collisions),
-        "verdict": verdict,
-        "collisions": collisions,
-    }
 
 
 def _load_dna_ledger(store: PaceStore, account_id: str = "default") -> Dict[str, Any]:

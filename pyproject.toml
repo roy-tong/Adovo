@@ -26,12 +26,14 @@ adovo = "adovo.cli:main"
 adovo-mcp = "adovo.mcp:main"
 
 [tool.setuptools]
-packages = ["adovo", "adovo.pace", "adovo.adapters", "adovo.assets", "adovo._skills"]
+packages = ["adovo", "adovo.pace", "adovo.adapters", "adovo.assets", "adovo._skills", "adovo._skills.references"]
 
 [tool.setuptools.package-dir]
 adovo = "adovo"
 "adovo._skills" = "skills/adovo"
+"adovo._skills.references" = "skills/adovo/references"
 
 [tool.setuptools.package-data]
 adovo = ["assets/*.html"]
 "adovo._skills" = ["*.md"]
+"adovo._skills.references" = ["*.md"]

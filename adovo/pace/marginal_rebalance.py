@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from ..schemas import SCHEMA_REBALANCE_PLAN, SUPPORTED_CHANNELS, assert_same_currency, make_id, require_minor_int, utc_now_iso
 from ..store import PaceStore
-from .mandate import require_active_signed_mandate
+from .mandate import load_mandate_for_planning
 from .channel_catalog import normalize_channel
 
 
@@ -28,7 +28,7 @@ def compute_marginal_rebalance(
     channel_performance: Sequence[Mapping[str, Any]],
     mandate_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    mandate = require_active_signed_mandate(store, mandate_id)
+    mandate = load_mandate_for_planning(store, mandate_id)
     curr = assert_same_currency(
         [mandate["currency"]] + [str(c.get("currency") or mandate["currency"]) for c in channel_performance],
         "marginal_rebalance",
