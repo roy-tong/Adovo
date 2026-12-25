@@ -130,3 +130,58 @@ def compute_marginal_rebalance(
     store.save_artifact("exports", rebalance_id, doc)
     store.append_event("rebalance.marginal_proposed", {"rebalance_id": rebalance_id, "proposed_total_daily_minor": total})
     return doc
+
+
+def review_rebalance_ir(plan: Mapping[str, Any]) -> Dict[str, Any]:
+    """Pure JSON IR review of a rebalance plan; no store, clock, or write access."""
+    errors: List[str] = []
+    if not isinstance(plan, Mapping):
+        return {"verdict": "FAIL", "errors": ["plan_not_object"]}
+    if plan.get("schema") != SCHEMA_REBALANCE_PLAN:
+        errors.append("schema_mismatch")
+    if plan.get("status") != "PENDING_HUMAN_APPROVAL":
+        errors.append("status_not_pending_human_approval")
+    try:
+        curr = assert_same_currency([plan.get("currency")], "rebalance_ir")
+    except ValueError:
+        curr = ""
+        errors.append("invalid_currency")
+    cap = plan.get("daily_account_cap_minor")
+    if isinstance(cap, bool) or not isinstance(cap, int) or cap < 0:
+        errors.append("invalid_daily_account_cap_minor")
+        cap = 0
+    proposed_total = plan.get("proposed_total_daily_minor")
+    if isinstance(proposed_total, bool) or not isinstance(proposed_total, int) or proposed_total < 0:
+        errors.append("invalid_proposed_total_daily_minor")
+        proposed_total = -1
+    proposals = plan.get("proposals")
+    if not isinstance(proposals, list) or not proposals:
+        errors.append("proposals_missing_or_empty")
+        proposals = []
+    seen_channels = set()
+    for idx, p in enumerate(proposals):
+        if not isinstance(p, Mapping):
+            errors.append("proposal_%d_not_object" % idx)
+            continue
+        ch = str(p.get("channel") or "")
+        if not ch or ch in seen_channels:
+            errors.append("proposal_%d_channel_invalid_or_duplicate" % idx)
+        seen_channels.add(ch)
+        cur = p.get("current_daily_minor")
+        new = p.get("proposed_daily_minor")
+        delta = p.get("delta_minor")
+        for name, val in (("current_daily_minor", cur), ("proposed_daily_minor", new)):
+            if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+                errors.append("proposal_%d_invalid_%s" % (idx, name))
+        if isinstance(delta, bool) or not isinstance(delta, int):
+            errors.append("proposal_%d_invalid_delta_minor" % idx)
+        elif isinstance(cur, int) and isinstance(new, int) and not isinstance(cur, bool) and not isinstance(new, bool) and delta != new - cur:
+            errors.append("proposal_%d_delta_mismatch" % idx)
+    valid_values = [p["proposed_daily_minor"] for p in proposals if isinstance(p, Mapping) and isinstance(p.get("proposed_daily_minor"), int) and not isinstance(p.get("proposed_daily_minor"), bool)]
+    if len(valid_values) == len(proposals) and proposals and sum(valid_values) != proposed_total:
+        errors.append("proposed_total_mismatch")
+    if proposed_total >= 0 and isinstance(cap, int) and proposed_total > cap:
+        errors.append("exceeds_daily_account_cap_minor")
+    if curr and "cross_currency" in plan and plan["cross_currency"]:
+        errors.append("cross_currency_forbidden")
+    return {"verdict": "PASS" if not errors else "FAIL", "errors": sorted(set(errors))}

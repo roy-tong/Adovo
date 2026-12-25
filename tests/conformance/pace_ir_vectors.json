@@ -1,0 +1,2333 @@
+{
+  "schema": "adovo.pace-ir-vectors/1",
+  "vectors": [
+    {
+      "case_id": "rbl-01-pass-balanced",
+      "function": "review_rebalance_ir",
+      "input": {
+        "schema": "adovo.rebalance-plan/1",
+        "currency": "USD",
+        "status": "PENDING_HUMAN_APPROVAL",
+        "current_total_daily_minor": 18000,
+        "proposed_total_daily_minor": 18000,
+        "daily_account_cap_minor": 20000,
+        "proposals": [
+          {
+            "channel": "meta",
+            "current_daily_minor": 10000,
+            "proposed_daily_minor": 12000,
+            "delta_minor": 2000
+          },
+          {
+            "channel": "google",
+            "current_daily_minor": 8000,
+            "proposed_daily_minor": 6000,
+            "delta_minor": -2000
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "PASS",
+        "errors": []
+      }
+    },
+    {
+      "case_id": "rbl-02-total-mismatch",
+      "function": "review_rebalance_ir",
+      "input": {
+        "schema": "adovo.rebalance-plan/1",
+        "currency": "USD",
+        "status": "PENDING_HUMAN_APPROVAL",
+        "current_total_daily_minor": 18000,
+        "proposed_total_daily_minor": 17000,
+        "daily_account_cap_minor": 20000,
+        "proposals": [
+          {
+            "channel": "meta",
+            "current_daily_minor": 10000,
+            "proposed_daily_minor": 12000,
+            "delta_minor": 2000
+          },
+          {
+            "channel": "google",
+            "current_daily_minor": 8000,
+            "proposed_daily_minor": 6000,
+            "delta_minor": -2000
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "errors": [
+          "proposed_total_mismatch"
+        ]
+      }
+    },
+    {
+      "case_id": "rbl-03-cap-exceeded",
+      "function": "review_rebalance_ir",
+      "input": {
+        "schema": "adovo.rebalance-plan/1",
+        "currency": "USD",
+        "status": "PENDING_HUMAN_APPROVAL",
+        "current_total_daily_minor": 18000,
+        "proposed_total_daily_minor": 31000,
+        "daily_account_cap_minor": 20000,
+        "proposals": [
+          {
+            "channel": "meta",
+            "current_daily_minor": 10000,
+            "proposed_daily_minor": 25000,
+            "delta_minor": 15000
+          },
+          {
+            "channel": "google",
+            "current_daily_minor": 8000,
+            "proposed_daily_minor": 6000,
+            "delta_minor": -2000
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "errors": [
+          "exceeds_daily_account_cap_minor"
+        ]
+      }
+    },
+    {
+      "case_id": "rbl-04-negative-proposed",
+      "function": "review_rebalance_ir",
+      "input": {
+        "schema": "adovo.rebalance-plan/1",
+        "currency": "USD",
+        "status": "PENDING_HUMAN_APPROVAL",
+        "current_total_daily_minor": 18000,
+        "proposed_total_daily_minor": 5995,
+        "daily_account_cap_minor": 20000,
+        "proposals": [
+          {
+            "channel": "meta",
+            "current_daily_minor": 10000,
+            "proposed_daily_minor": -5,
+            "delta_minor": -10005
+          },
+          {
+            "channel": "google",
+            "current_daily_minor": 8000,
+            "proposed_daily_minor": 6000,
+            "delta_minor": -2000
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "errors": [
+          "proposal_0_invalid_proposed_daily_minor"
+        ]
+      }
+    },
+    {
+      "case_id": "rbl-05-delta-mismatch",
+      "function": "review_rebalance_ir",
+      "input": {
+        "schema": "adovo.rebalance-plan/1",
+        "currency": "USD",
+        "status": "PENDING_HUMAN_APPROVAL",
+        "current_total_daily_minor": 18000,
+        "proposed_total_daily_minor": 18000,
+        "daily_account_cap_minor": 20000,
+        "proposals": [
+          {
+            "channel": "meta",
+            "current_daily_minor": 10000,
+            "proposed_daily_minor": 12000,
+            "delta_minor": 99
+          },
+          {
+            "channel": "google",
+            "current_daily_minor": 8000,
+            "proposed_daily_minor": 6000,
+            "delta_minor": -2000
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "errors": [
+          "proposal_0_delta_mismatch"
+        ]
+      }
+    },
+    {
+      "case_id": "rbl-06-status-auto-approved",
+      "function": "review_rebalance_ir",
+      "input": {
+        "schema": "adovo.rebalance-plan/1",
+        "currency": "USD",
+        "status": "APPROVED",
+        "current_total_daily_minor": 18000,
+        "proposed_total_daily_minor": 18000,
+        "daily_account_cap_minor": 20000,
+        "proposals": [
+          {
+            "channel": "meta",
+            "current_daily_minor": 10000,
+            "proposed_daily_minor": 12000,
+            "delta_minor": 2000
+          },
+          {
+            "channel": "google",
+            "current_daily_minor": 8000,
+            "proposed_daily_minor": 6000,
+            "delta_minor": -2000
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "errors": [
+          "status_not_pending_human_approval"
+        ]
+      }
+    },
+    {
+      "case_id": "rbl-07-unsupported-currency",
+      "function": "review_rebalance_ir",
+      "input": {
+        "schema": "adovo.rebalance-plan/1",
+        "currency": "XXX",
+        "status": "PENDING_HUMAN_APPROVAL",
+        "current_total_daily_minor": 18000,
+        "proposed_total_daily_minor": 18000,
+        "daily_account_cap_minor": 20000,
+        "proposals": [
+          {
+            "channel": "meta",
+            "current_daily_minor": 10000,
+            "proposed_daily_minor": 12000,
+            "delta_minor": 2000
+          },
+          {
+            "channel": "google",
+            "current_daily_minor": 8000,
+            "proposed_daily_minor": 6000,
+            "delta_minor": -2000
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "errors": [
+          "invalid_currency"
+        ]
+      }
+    },
+    {
+      "case_id": "rbl-08-lowercase-currency-ok",
+      "function": "review_rebalance_ir",
+      "input": {
+        "schema": "adovo.rebalance-plan/1",
+        "currency": "usd",
+        "status": "PENDING_HUMAN_APPROVAL",
+        "current_total_daily_minor": 18000,
+        "proposed_total_daily_minor": 18000,
+        "daily_account_cap_minor": 20000,
+        "proposals": [
+          {
+            "channel": "meta",
+            "current_daily_minor": 10000,
+            "proposed_daily_minor": 12000,
+            "delta_minor": 2000
+          },
+          {
+            "channel": "google",
+            "current_daily_minor": 8000,
+            "proposed_daily_minor": 6000,
+            "delta_minor": -2000
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "PASS",
+        "errors": []
+      }
+    },
+    {
+      "case_id": "rbl-09-bool-cap-refused",
+      "function": "review_rebalance_ir",
+      "input": {
+        "schema": "adovo.rebalance-plan/1",
+        "currency": "USD",
+        "status": "PENDING_HUMAN_APPROVAL",
+        "current_total_daily_minor": 18000,
+        "proposed_total_daily_minor": 18000,
+        "daily_account_cap_minor": true,
+        "proposals": [
+          {
+            "channel": "meta",
+            "current_daily_minor": 10000,
+            "proposed_daily_minor": 12000,
+            "delta_minor": 2000
+          },
+          {
+            "channel": "google",
+            "current_daily_minor": 8000,
+            "proposed_daily_minor": 6000,
+            "delta_minor": -2000
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "errors": [
+          "exceeds_daily_account_cap_minor",
+          "invalid_daily_account_cap_minor"
+        ]
+      }
+    },
+    {
+      "case_id": "rbl-10-empty-proposals",
+      "function": "review_rebalance_ir",
+      "input": {
+        "schema": "adovo.rebalance-plan/1",
+        "currency": "USD",
+        "status": "PENDING_HUMAN_APPROVAL",
+        "current_total_daily_minor": 18000,
+        "proposed_total_daily_minor": 18000,
+        "daily_account_cap_minor": 20000,
+        "proposals": []
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "errors": [
+          "proposals_missing_or_empty"
+        ]
+      }
+    },
+    {
+      "case_id": "rbl-11-duplicate-channel",
+      "function": "review_rebalance_ir",
+      "input": {
+        "schema": "adovo.rebalance-plan/1",
+        "currency": "USD",
+        "status": "PENDING_HUMAN_APPROVAL",
+        "current_total_daily_minor": 18000,
+        "proposed_total_daily_minor": 18000,
+        "daily_account_cap_minor": 20000,
+        "proposals": [
+          {
+            "channel": "meta",
+            "current_daily_minor": 10000,
+            "proposed_daily_minor": 12000,
+            "delta_minor": 2000
+          },
+          {
+            "channel": "meta",
+            "current_daily_minor": 8000,
+            "proposed_daily_minor": 6000,
+            "delta_minor": -2000
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "errors": [
+          "proposal_1_channel_invalid_or_duplicate"
+        ]
+      }
+    },
+    {
+      "case_id": "rbl-12-schema-mismatch",
+      "function": "review_rebalance_ir",
+      "input": {
+        "schema": "other/1",
+        "currency": "USD",
+        "status": "PENDING_HUMAN_APPROVAL",
+        "current_total_daily_minor": 18000,
+        "proposed_total_daily_minor": 18000,
+        "daily_account_cap_minor": 20000,
+        "proposals": [
+          {
+            "channel": "meta",
+            "current_daily_minor": 10000,
+            "proposed_daily_minor": 12000,
+            "delta_minor": 2000
+          },
+          {
+            "channel": "google",
+            "current_daily_minor": 8000,
+            "proposed_daily_minor": 6000,
+            "delta_minor": -2000
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "errors": [
+          "schema_mismatch"
+        ]
+      }
+    },
+    {
+      "case_id": "rbl-13-float-current",
+      "function": "review_rebalance_ir",
+      "input": {
+        "schema": "adovo.rebalance-plan/1",
+        "currency": "USD",
+        "status": "PENDING_HUMAN_APPROVAL",
+        "current_total_daily_minor": 18000,
+        "proposed_total_daily_minor": 18000,
+        "daily_account_cap_minor": 20000,
+        "proposals": [
+          {
+            "channel": "meta",
+            "current_daily_minor": 10.5,
+            "proposed_daily_minor": 12000,
+            "delta_minor": 2000
+          },
+          {
+            "channel": "google",
+            "current_daily_minor": 8000,
+            "proposed_daily_minor": 6000,
+            "delta_minor": -2000
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "errors": [
+          "proposal_0_invalid_current_daily_minor"
+        ]
+      }
+    },
+    {
+      "case_id": "rbl-14-bool-delta",
+      "function": "review_rebalance_ir",
+      "input": {
+        "schema": "adovo.rebalance-plan/1",
+        "currency": "USD",
+        "status": "PENDING_HUMAN_APPROVAL",
+        "current_total_daily_minor": 18000,
+        "proposed_total_daily_minor": 18000,
+        "daily_account_cap_minor": 20000,
+        "proposals": [
+          {
+            "channel": "meta",
+            "current_daily_minor": 10000,
+            "proposed_daily_minor": 12000,
+            "delta_minor": false
+          },
+          {
+            "channel": "google",
+            "current_daily_minor": 8000,
+            "proposed_daily_minor": 6000,
+            "delta_minor": -2000
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "errors": [
+          "proposal_0_invalid_delta_minor"
+        ]
+      }
+    },
+    {
+      "case_id": "rbl-15-single-proposal-pass",
+      "function": "review_rebalance_ir",
+      "input": {
+        "schema": "adovo.rebalance-plan/1",
+        "currency": "USD",
+        "status": "PENDING_HUMAN_APPROVAL",
+        "current_total_daily_minor": 18000,
+        "proposed_total_daily_minor": 12000,
+        "daily_account_cap_minor": 20000,
+        "proposals": [
+          {
+            "channel": "meta",
+            "current_daily_minor": 10000,
+            "proposed_daily_minor": 12000,
+            "delta_minor": 2000
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "PASS",
+        "errors": []
+      }
+    },
+    {
+      "case_id": "rbl-16-non-object",
+      "function": "review_rebalance_ir",
+      "input": "bad",
+      "expected": {
+        "verdict": "FAIL",
+        "errors": [
+          "plan_not_object"
+        ]
+      }
+    },
+    {
+      "case_id": "fx-01-pass",
+      "function": "review_fx_consolidation_ir",
+      "input": {
+        "schema": "adovo.fx-consolidation/1",
+        "reporting_currency": "USD",
+        "fx_effective_date": "2026-12-25",
+        "fx_table_sha256": "4a8424fce19727424d9b36bfbf5505cf48554a645d91dd6c307f18c8b98dc401",
+        "fx_rates_to_reporting": {
+          "USD": 1.0,
+          "EUR": 1.1
+        },
+        "markets": [
+          {
+            "market": "US",
+            "native_currency": "USD",
+            "native": {
+              "ad_spend_minor": 1000,
+              "net_revenue_minor": 3000,
+              "gross_profit_minor": 1500
+            },
+            "reporting": {
+              "currency": "USD",
+              "ad_spend_minor": 1000,
+              "net_revenue_minor": 3000,
+              "gross_profit_minor": 1500
+            }
+          },
+          {
+            "market": "DE",
+            "native_currency": "EUR",
+            "native": {
+              "ad_spend_minor": 2000,
+              "net_revenue_minor": 5000,
+              "gross_profit_minor": 2200
+            },
+            "reporting": {
+              "currency": "USD",
+              "ad_spend_minor": 2200,
+              "net_revenue_minor": 5500,
+              "gross_profit_minor": 2420
+            }
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "PASS",
+        "errors": []
+      }
+    },
+    {
+      "case_id": "fx-02-zero-rate",
+      "function": "review_fx_consolidation_ir",
+      "input": {
+        "schema": "adovo.fx-consolidation/1",
+        "reporting_currency": "USD",
+        "fx_effective_date": "2026-12-25",
+        "fx_table_sha256": "4a8424fce19727424d9b36bfbf5505cf48554a645d91dd6c307f18c8b98dc401",
+        "fx_rates_to_reporting": {
+          "USD": 1.0,
+          "EUR": 0.0
+        },
+        "markets": [
+          {
+            "market": "US",
+            "native_currency": "USD",
+            "native": {
+              "ad_spend_minor": 1000,
+              "net_revenue_minor": 3000,
+              "gross_profit_minor": 1500
+            },
+            "reporting": {
+              "currency": "USD",
+              "ad_spend_minor": 1000,
+              "net_revenue_minor": 3000,
+              "gross_profit_minor": 1500
+            }
+          },
+          {
+            "market": "DE",
+            "native_currency": "EUR",
+            "native": {
+              "ad_spend_minor": 2000,
+              "net_revenue_minor": 5000,
+              "gross_profit_minor": 2200
+            },
+            "reporting": {
+              "currency": "USD",
+              "ad_spend_minor": 2200,
+              "net_revenue_minor": 5500,
+              "gross_profit_minor": 2420
+            }
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "errors": [
+          "fx_table_sha256_mismatch",
+          "non_positive_fx_rate_EUR"
+        ]
+      }
+    },
+    {
+      "case_id": "fx-03-negative-rate",
+      "function": "review_fx_consolidation_ir",
+      "input": {
+        "schema": "adovo.fx-consolidation/1",
+        "reporting_currency": "USD",
+        "fx_effective_date": "2026-12-25",
+        "fx_table_sha256": "4a8424fce19727424d9b36bfbf5505cf48554a645d91dd6c307f18c8b98dc401",
+        "fx_rates_to_reporting": {
+          "USD": 1.0,
+          "EUR": -1.2
+        },
+        "markets": [
+          {
+            "market": "US",
+            "native_currency": "USD",
+            "native": {
+              "ad_spend_minor": 1000,
+              "net_revenue_minor": 3000,
+              "gross_profit_minor": 1500
+            },
+            "reporting": {
+              "currency": "USD",
+              "ad_spend_minor": 1000,
+              "net_revenue_minor": 3000,
+              "gross_profit_minor": 1500
+            }
+          },
+          {
+            "market": "DE",
+            "native_currency": "EUR",
+            "native": {
+              "ad_spend_minor": 2000,
+              "net_revenue_minor": 5000,
+              "gross_profit_minor": 2200
+            },
+            "reporting": {
+              "currency": "USD",
+              "ad_spend_minor": 2200,
+              "net_revenue_minor": 5500,
+              "gross_profit_minor": 2420
+            }
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "errors": [
+          "fx_table_sha256_mismatch",
+          "non_positive_fx_rate_EUR"
+        ]
+      }
+    },
+    {
+      "case_id": "fx-04-sha-mismatch",
+      "function": "review_fx_consolidation_ir",
+      "input": {
+        "schema": "adovo.fx-consolidation/1",
+        "reporting_currency": "USD",
+        "fx_effective_date": "2026-12-25",
+        "fx_table_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "fx_rates_to_reporting": {
+          "USD": 1.0,
+          "EUR": 1.1
+        },
+        "markets": [
+          {
+            "market": "US",
+            "native_currency": "USD",
+            "native": {
+              "ad_spend_minor": 1000,
+              "net_revenue_minor": 3000,
+              "gross_profit_minor": 1500
+            },
+            "reporting": {
+              "currency": "USD",
+              "ad_spend_minor": 1000,
+              "net_revenue_minor": 3000,
+              "gross_profit_minor": 1500
+            }
+          },
+          {
+            "market": "DE",
+            "native_currency": "EUR",
+            "native": {
+              "ad_spend_minor": 2000,
+              "net_revenue_minor": 5000,
+              "gross_profit_minor": 2200
+            },
+            "reporting": {
+              "currency": "USD",
+              "ad_spend_minor": 2200,
+              "net_revenue_minor": 5500,
+              "gross_profit_minor": 2420
+            }
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "errors": [
+          "fx_table_sha256_mismatch"
+        ]
+      }
+    },
+    {
+      "case_id": "fx-05-markets-not-list",
+      "function": "review_fx_consolidation_ir",
+      "input": {
+        "schema": "adovo.fx-consolidation/1",
+        "reporting_currency": "USD",
+        "fx_effective_date": "2026-12-25",
+        "fx_table_sha256": "4a8424fce19727424d9b36bfbf5505cf48554a645d91dd6c307f18c8b98dc401",
+        "fx_rates_to_reporting": {
+          "USD": 1.0,
+          "EUR": 1.1
+        },
+        "markets": {}
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "errors": [
+          "markets_not_list"
+        ]
+      }
+    },
+    {
+      "case_id": "fx-06-missing-market-fx",
+      "function": "review_fx_consolidation_ir",
+      "input": {
+        "schema": "adovo.fx-consolidation/1",
+        "reporting_currency": "USD",
+        "fx_effective_date": "2026-12-25",
+        "fx_table_sha256": "4a8424fce19727424d9b36bfbf5505cf48554a645d91dd6c307f18c8b98dc401",
+        "fx_rates_to_reporting": {
+          "USD": 1.0,
+          "EUR": 1.1
+        },
+        "markets": [
+          {
+            "market": "US",
+            "native_currency": "GBP",
+            "native": {
+              "ad_spend_minor": 1000,
+              "net_revenue_minor": 3000,
+              "gross_profit_minor": 1500
+            },
+            "reporting": {
+              "currency": "USD",
+              "ad_spend_minor": 1000,
+              "net_revenue_minor": 3000,
+              "gross_profit_minor": 1500
+            }
+          },
+          {
+            "market": "DE",
+            "native_currency": "EUR",
+            "native": {
+              "ad_spend_minor": 2000,
+              "net_revenue_minor": 5000,
+              "gross_profit_minor": 2200
+            },
+            "reporting": {
+              "currency": "USD",
+              "ad_spend_minor": 2200,
+              "net_revenue_minor": 5500,
+              "gross_profit_minor": 2420
+            }
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "errors": [
+          "market_0_missing_fx_rate"
+        ]
+      }
+    },
+    {
+      "case_id": "fx-07-conversion-mismatch",
+      "function": "review_fx_consolidation_ir",
+      "input": {
+        "schema": "adovo.fx-consolidation/1",
+        "reporting_currency": "USD",
+        "fx_effective_date": "2026-12-25",
+        "fx_table_sha256": "4a8424fce19727424d9b36bfbf5505cf48554a645d91dd6c307f18c8b98dc401",
+        "fx_rates_to_reporting": {
+          "USD": 1.0,
+          "EUR": 1.1
+        },
+        "markets": [
+          {
+            "market": "US",
+            "native_currency": "USD",
+            "native": {
+              "ad_spend_minor": 1000,
+              "net_revenue_minor": 3000,
+              "gross_profit_minor": 1500
+            },
+            "reporting": {
+              "currency": "USD",
+              "ad_spend_minor": 1000,
+              "net_revenue_minor": 3000,
+              "gross_profit_minor": 1500
+            }
+          },
+          {
+            "market": "DE",
+            "native_currency": "EUR",
+            "native": {
+              "ad_spend_minor": 2000,
+              "net_revenue_minor": 5000,
+              "gross_profit_minor": 2200
+            },
+            "reporting": {
+              "currency": "USD",
+              "ad_spend_minor": 9999,
+              "net_revenue_minor": 5500,
+              "gross_profit_minor": 2420
+            }
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "errors": [
+          "market_1_reporting_ad_spend_minor_conversion_mismatch"
+        ]
+      }
+    },
+    {
+      "case_id": "fx-08-base-rate-not-one",
+      "function": "review_fx_consolidation_ir",
+      "input": {
+        "schema": "adovo.fx-consolidation/1",
+        "reporting_currency": "USD",
+        "fx_effective_date": "2026-12-25",
+        "fx_table_sha256": "892f28190be72ea6f1d8fb6a959e1cf84c1162e21f5ec177c71a0742f369ca6b",
+        "fx_rates_to_reporting": {
+          "USD": 2.0,
+          "EUR": 1.1
+        },
+        "markets": [
+          {
+            "market": "US",
+            "native_currency": "USD",
+            "native": {
+              "ad_spend_minor": 1000,
+              "net_revenue_minor": 3000,
+              "gross_profit_minor": 1500
+            },
+            "reporting": {
+              "currency": "USD",
+              "ad_spend_minor": 1000,
+              "net_revenue_minor": 3000,
+              "gross_profit_minor": 1500
+            }
+          },
+          {
+            "market": "DE",
+            "native_currency": "EUR",
+            "native": {
+              "ad_spend_minor": 2000,
+              "net_revenue_minor": 5000,
+              "gross_profit_minor": 2200
+            },
+            "reporting": {
+              "currency": "USD",
+              "ad_spend_minor": 2200,
+              "net_revenue_minor": 5500,
+              "gross_profit_minor": 2420
+            }
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "errors": [
+          "market_0_reporting_ad_spend_minor_conversion_mismatch",
+          "market_0_reporting_gross_profit_minor_conversion_mismatch",
+          "market_0_reporting_net_revenue_minor_conversion_mismatch",
+          "reporting_currency_rate_not_one"
+        ]
+      }
+    },
+    {
+      "case_id": "fx-09-invalid-reporting-currency",
+      "function": "review_fx_consolidation_ir",
+      "input": {
+        "schema": "adovo.fx-consolidation/1",
+        "reporting_currency": "ZZZ",
+        "fx_effective_date": "2026-12-25",
+        "fx_table_sha256": "4a8424fce19727424d9b36bfbf5505cf48554a645d91dd6c307f18c8b98dc401",
+        "fx_rates_to_reporting": {
+          "USD": 1.0,
+          "EUR": 1.1
+        },
+        "markets": [
+          {
+            "market": "US",
+            "native_currency": "USD",
+            "native": {
+              "ad_spend_minor": 1000,
+              "net_revenue_minor": 3000,
+              "gross_profit_minor": 1500
+            },
+            "reporting": {
+              "currency": "USD",
+              "ad_spend_minor": 1000,
+              "net_revenue_minor": 3000,
+              "gross_profit_minor": 1500
+            }
+          },
+          {
+            "market": "DE",
+            "native_currency": "EUR",
+            "native": {
+              "ad_spend_minor": 2000,
+              "net_revenue_minor": 5000,
+              "gross_profit_minor": 2200
+            },
+            "reporting": {
+              "currency": "USD",
+              "ad_spend_minor": 2200,
+              "net_revenue_minor": 5500,
+              "gross_profit_minor": 2420
+            }
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "errors": [
+          "fx_table_sha256_mismatch",
+          "invalid_reporting_currency",
+          "market_0_currency_label_mismatch",
+          "market_1_currency_label_mismatch"
+        ]
+      }
+    },
+    {
+      "case_id": "fx-10-missing-date",
+      "function": "review_fx_consolidation_ir",
+      "input": {
+        "schema": "adovo.fx-consolidation/1",
+        "reporting_currency": "USD",
+        "fx_effective_date": "",
+        "fx_table_sha256": "4a8424fce19727424d9b36bfbf5505cf48554a645d91dd6c307f18c8b98dc401",
+        "fx_rates_to_reporting": {
+          "USD": 1.0,
+          "EUR": 1.1
+        },
+        "markets": [
+          {
+            "market": "US",
+            "native_currency": "USD",
+            "native": {
+              "ad_spend_minor": 1000,
+              "net_revenue_minor": 3000,
+              "gross_profit_minor": 1500
+            },
+            "reporting": {
+              "currency": "USD",
+              "ad_spend_minor": 1000,
+              "net_revenue_minor": 3000,
+              "gross_profit_minor": 1500
+            }
+          },
+          {
+            "market": "DE",
+            "native_currency": "EUR",
+            "native": {
+              "ad_spend_minor": 2000,
+              "net_revenue_minor": 5000,
+              "gross_profit_minor": 2200
+            },
+            "reporting": {
+              "currency": "USD",
+              "ad_spend_minor": 2200,
+              "net_revenue_minor": 5500,
+              "gross_profit_minor": 2420
+            }
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "errors": [
+          "fx_table_sha256_mismatch",
+          "missing_fx_effective_date"
+        ]
+      }
+    },
+    {
+      "case_id": "fx-11-bool-spend",
+      "function": "review_fx_consolidation_ir",
+      "input": {
+        "schema": "adovo.fx-consolidation/1",
+        "reporting_currency": "USD",
+        "fx_effective_date": "2026-12-25",
+        "fx_table_sha256": "4a8424fce19727424d9b36bfbf5505cf48554a645d91dd6c307f18c8b98dc401",
+        "fx_rates_to_reporting": {
+          "USD": 1.0,
+          "EUR": 1.1
+        },
+        "markets": [
+          {
+            "market": "US",
+            "native_currency": "USD",
+            "native": {
+              "ad_spend_minor": 1000,
+              "net_revenue_minor": 3000,
+              "gross_profit_minor": 1500
+            },
+            "reporting": {
+              "currency": "USD",
+              "ad_spend_minor": 1000,
+              "net_revenue_minor": 3000,
+              "gross_profit_minor": 1500
+            }
+          },
+          {
+            "market": "DE",
+            "native_currency": "EUR",
+            "native": {
+              "ad_spend_minor": true,
+              "net_revenue_minor": 5000,
+              "gross_profit_minor": 2200
+            },
+            "reporting": {
+              "currency": "USD",
+              "ad_spend_minor": 2200,
+              "net_revenue_minor": 5500,
+              "gross_profit_minor": 2420
+            }
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "errors": [
+          "market_1_invalid_native_ad_spend_minor"
+        ]
+      }
+    },
+    {
+      "case_id": "fx-12-schema-mismatch",
+      "function": "review_fx_consolidation_ir",
+      "input": {
+        "schema": "x/1",
+        "reporting_currency": "USD",
+        "fx_effective_date": "2026-12-25",
+        "fx_table_sha256": "4a8424fce19727424d9b36bfbf5505cf48554a645d91dd6c307f18c8b98dc401",
+        "fx_rates_to_reporting": {
+          "USD": 1.0,
+          "EUR": 1.1
+        },
+        "markets": [
+          {
+            "market": "US",
+            "native_currency": "USD",
+            "native": {
+              "ad_spend_minor": 1000,
+              "net_revenue_minor": 3000,
+              "gross_profit_minor": 1500
+            },
+            "reporting": {
+              "currency": "USD",
+              "ad_spend_minor": 1000,
+              "net_revenue_minor": 3000,
+              "gross_profit_minor": 1500
+            }
+          },
+          {
+            "market": "DE",
+            "native_currency": "EUR",
+            "native": {
+              "ad_spend_minor": 2000,
+              "net_revenue_minor": 5000,
+              "gross_profit_minor": 2200
+            },
+            "reporting": {
+              "currency": "USD",
+              "ad_spend_minor": 2200,
+              "net_revenue_minor": 5500,
+              "gross_profit_minor": 2420
+            }
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "errors": [
+          "schema_mismatch"
+        ]
+      }
+    },
+    {
+      "case_id": "fx-13-empty-markets-allowed",
+      "function": "review_fx_consolidation_ir",
+      "input": {
+        "schema": "adovo.fx-consolidation/1",
+        "reporting_currency": "USD",
+        "fx_effective_date": "2026-12-25",
+        "fx_table_sha256": "4a8424fce19727424d9b36bfbf5505cf48554a645d91dd6c307f18c8b98dc401",
+        "fx_rates_to_reporting": {
+          "USD": 1.0,
+          "EUR": 1.1
+        },
+        "markets": []
+      },
+      "expected": {
+        "verdict": "PASS",
+        "errors": []
+      }
+    },
+    {
+      "case_id": "fx-14-bool-rate",
+      "function": "review_fx_consolidation_ir",
+      "input": {
+        "schema": "adovo.fx-consolidation/1",
+        "reporting_currency": "USD",
+        "fx_effective_date": "2026-12-25",
+        "fx_table_sha256": "4a8424fce19727424d9b36bfbf5505cf48554a645d91dd6c307f18c8b98dc401",
+        "fx_rates_to_reporting": {
+          "USD": 1.0,
+          "EUR": 1.1,
+          "JPY": true
+        },
+        "markets": [
+          {
+            "market": "US",
+            "native_currency": "USD",
+            "native": {
+              "ad_spend_minor": 1000,
+              "net_revenue_minor": 3000,
+              "gross_profit_minor": 1500
+            },
+            "reporting": {
+              "currency": "USD",
+              "ad_spend_minor": 1000,
+              "net_revenue_minor": 3000,
+              "gross_profit_minor": 1500
+            }
+          },
+          {
+            "market": "DE",
+            "native_currency": "EUR",
+            "native": {
+              "ad_spend_minor": 2000,
+              "net_revenue_minor": 5000,
+              "gross_profit_minor": 2200
+            },
+            "reporting": {
+              "currency": "USD",
+              "ad_spend_minor": 2200,
+              "net_revenue_minor": 5500,
+              "gross_profit_minor": 2420
+            }
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "errors": [
+          "fx_table_sha256_mismatch",
+          "non_positive_fx_rate_JPY"
+        ]
+      }
+    },
+    {
+      "case_id": "fx-15-rate-changed-with-rehash-conversion-fail",
+      "function": "review_fx_consolidation_ir",
+      "input": {
+        "schema": "adovo.fx-consolidation/1",
+        "reporting_currency": "USD",
+        "fx_effective_date": "2026-12-25",
+        "fx_table_sha256": "fd5cf71eff4e3ab4f954d9873097d07853ad8c1641f97f31d990728e9c6f7d95",
+        "fx_rates_to_reporting": {
+          "USD": 1.0,
+          "EUR": 1.2
+        },
+        "markets": [
+          {
+            "market": "US",
+            "native_currency": "USD",
+            "native": {
+              "ad_spend_minor": 1000,
+              "net_revenue_minor": 3000,
+              "gross_profit_minor": 1500
+            },
+            "reporting": {
+              "currency": "USD",
+              "ad_spend_minor": 1000,
+              "net_revenue_minor": 3000,
+              "gross_profit_minor": 1500
+            }
+          },
+          {
+            "market": "DE",
+            "native_currency": "EUR",
+            "native": {
+              "ad_spend_minor": 2000,
+              "net_revenue_minor": 5000,
+              "gross_profit_minor": 2200
+            },
+            "reporting": {
+              "currency": "USD",
+              "ad_spend_minor": 2200,
+              "net_revenue_minor": 5500,
+              "gross_profit_minor": 2420
+            }
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "errors": [
+          "market_1_reporting_ad_spend_minor_conversion_mismatch",
+          "market_1_reporting_gross_profit_minor_conversion_mismatch",
+          "market_1_reporting_net_revenue_minor_conversion_mismatch"
+        ]
+      }
+    },
+    {
+      "case_id": "fx-16-non-object",
+      "function": "review_fx_consolidation_ir",
+      "input": [],
+      "expected": {
+        "verdict": "FAIL",
+        "errors": [
+          "doc_not_object"
+        ]
+      }
+    },
+    {
+      "case_id": "stg-01-pass-sorted-claims",
+      "function": "stage_preflight_ir",
+      "input": [
+        {
+          "plan_id": "pln1",
+          "status": "READY",
+          "verdict": "PASS",
+          "channel": "meta",
+          "currency": "USD",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "arms": [
+            {
+              "arm_id": "arm-b",
+              "daily_budget_minor": 5000,
+              "tagged_url": "https://example.com?b=1",
+              "hook_headline": "B",
+              "primary_copy": "Copy B"
+            },
+            {
+              "arm_id": "arm-a",
+              "daily_budget_minor": 3000,
+              "tagged_url": "https://example.com?a=1",
+              "hook_headline": "A",
+              "primary_copy": "Copy A"
+            }
+          ]
+        },
+        {
+          "match_id": "m1",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "verdict": "PASS"
+        },
+        {
+          "mandate_id": "mnd1",
+          "currency": "USD",
+          "exclude_existing_customers_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "expected": {
+        "verdict": "PASS",
+        "initial_status": "PAUSED",
+        "reason_codes": [],
+        "claims": [
+          {
+            "arm_id": "arm-a",
+            "claim_key": "4c5856af18428d7f98c66ace11447a16e4afd640f6fcd75b9357d5fddbdf6095",
+            "initial_status": "PAUSED",
+            "daily_budget_minor": 3000
+          },
+          {
+            "arm_id": "arm-b",
+            "claim_key": "5f04f81f8adcab34f4b497d49d10ada3c6f97f4d1a7e70364be017cf6b88efb6",
+            "initial_status": "PAUSED",
+            "daily_budget_minor": 5000
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "stg-02-plan-draft",
+      "function": "stage_preflight_ir",
+      "input": [
+        {
+          "plan_id": "pln1",
+          "status": "DRAFT",
+          "verdict": "PASS",
+          "channel": "meta",
+          "currency": "USD",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "arms": [
+            {
+              "arm_id": "arm-b",
+              "daily_budget_minor": 5000,
+              "tagged_url": "https://example.com?b=1",
+              "hook_headline": "B",
+              "primary_copy": "Copy B"
+            },
+            {
+              "arm_id": "arm-a",
+              "daily_budget_minor": 3000,
+              "tagged_url": "https://example.com?a=1",
+              "hook_headline": "A",
+              "primary_copy": "Copy A"
+            }
+          ]
+        },
+        {
+          "match_id": "m1",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "verdict": "PASS"
+        },
+        {
+          "mandate_id": "mnd1",
+          "currency": "USD",
+          "exclude_existing_customers_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "expected": {
+        "verdict": "BLOCKED",
+        "initial_status": "PAUSED",
+        "reason_codes": [
+          "PLAN_NOT_READY_OR_VERDICT_NOT_PASSING"
+        ],
+        "claims": [
+          {
+            "arm_id": "arm-a",
+            "claim_key": "4c5856af18428d7f98c66ace11447a16e4afd640f6fcd75b9357d5fddbdf6095",
+            "initial_status": "PAUSED",
+            "daily_budget_minor": 3000
+          },
+          {
+            "arm_id": "arm-b",
+            "claim_key": "5f04f81f8adcab34f4b497d49d10ada3c6f97f4d1a7e70364be017cf6b88efb6",
+            "initial_status": "PAUSED",
+            "daily_budget_minor": 5000
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "stg-03-plan-verdict-fail",
+      "function": "stage_preflight_ir",
+      "input": [
+        {
+          "plan_id": "pln1",
+          "status": "READY",
+          "verdict": "FAIL",
+          "channel": "meta",
+          "currency": "USD",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "arms": [
+            {
+              "arm_id": "arm-b",
+              "daily_budget_minor": 5000,
+              "tagged_url": "https://example.com?b=1",
+              "hook_headline": "B",
+              "primary_copy": "Copy B"
+            },
+            {
+              "arm_id": "arm-a",
+              "daily_budget_minor": 3000,
+              "tagged_url": "https://example.com?a=1",
+              "hook_headline": "A",
+              "primary_copy": "Copy A"
+            }
+          ]
+        },
+        {
+          "match_id": "m1",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "verdict": "PASS"
+        },
+        {
+          "mandate_id": "mnd1",
+          "currency": "USD",
+          "exclude_existing_customers_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "expected": {
+        "verdict": "BLOCKED",
+        "initial_status": "PAUSED",
+        "reason_codes": [
+          "PLAN_NOT_READY_OR_VERDICT_NOT_PASSING"
+        ],
+        "claims": [
+          {
+            "arm_id": "arm-a",
+            "claim_key": "4c5856af18428d7f98c66ace11447a16e4afd640f6fcd75b9357d5fddbdf6095",
+            "initial_status": "PAUSED",
+            "daily_budget_minor": 3000
+          },
+          {
+            "arm_id": "arm-b",
+            "claim_key": "5f04f81f8adcab34f4b497d49d10ada3c6f97f4d1a7e70364be017cf6b88efb6",
+            "initial_status": "PAUSED",
+            "daily_budget_minor": 5000
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "stg-04-match-sha-mismatch",
+      "function": "stage_preflight_ir",
+      "input": [
+        {
+          "plan_id": "pln1",
+          "status": "READY",
+          "verdict": "PASS",
+          "channel": "meta",
+          "currency": "USD",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "arms": [
+            {
+              "arm_id": "arm-b",
+              "daily_budget_minor": 5000,
+              "tagged_url": "https://example.com?b=1",
+              "hook_headline": "B",
+              "primary_copy": "Copy B"
+            },
+            {
+              "arm_id": "arm-a",
+              "daily_budget_minor": 3000,
+              "tagged_url": "https://example.com?a=1",
+              "hook_headline": "A",
+              "primary_copy": "Copy A"
+            }
+          ]
+        },
+        {
+          "match_id": "m1",
+          "plan_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "verdict": "PASS"
+        },
+        {
+          "mandate_id": "mnd1",
+          "currency": "USD",
+          "exclude_existing_customers_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "expected": {
+        "verdict": "BLOCKED",
+        "initial_status": "PAUSED",
+        "reason_codes": [
+          "MATCH_PLAN_SHA_MISMATCH"
+        ],
+        "claims": [
+          {
+            "arm_id": "arm-a",
+            "claim_key": "4c5856af18428d7f98c66ace11447a16e4afd640f6fcd75b9357d5fddbdf6095",
+            "initial_status": "PAUSED",
+            "daily_budget_minor": 3000
+          },
+          {
+            "arm_id": "arm-b",
+            "claim_key": "5f04f81f8adcab34f4b497d49d10ada3c6f97f4d1a7e70364be017cf6b88efb6",
+            "initial_status": "PAUSED",
+            "daily_budget_minor": 5000
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "stg-05-match-verdict-blocked",
+      "function": "stage_preflight_ir",
+      "input": [
+        {
+          "plan_id": "pln1",
+          "status": "READY",
+          "verdict": "PASS",
+          "channel": "meta",
+          "currency": "USD",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "arms": [
+            {
+              "arm_id": "arm-b",
+              "daily_budget_minor": 5000,
+              "tagged_url": "https://example.com?b=1",
+              "hook_headline": "B",
+              "primary_copy": "Copy B"
+            },
+            {
+              "arm_id": "arm-a",
+              "daily_budget_minor": 3000,
+              "tagged_url": "https://example.com?a=1",
+              "hook_headline": "A",
+              "primary_copy": "Copy A"
+            }
+          ]
+        },
+        {
+          "match_id": "m1",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "verdict": "BLOCKED"
+        },
+        {
+          "mandate_id": "mnd1",
+          "currency": "USD",
+          "exclude_existing_customers_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "expected": {
+        "verdict": "BLOCKED",
+        "initial_status": "PAUSED",
+        "reason_codes": [
+          "MATCH_VERDICT_NOT_PASSING"
+        ],
+        "claims": [
+          {
+            "arm_id": "arm-a",
+            "claim_key": "4c5856af18428d7f98c66ace11447a16e4afd640f6fcd75b9357d5fddbdf6095",
+            "initial_status": "PAUSED",
+            "daily_budget_minor": 3000
+          },
+          {
+            "arm_id": "arm-b",
+            "claim_key": "5f04f81f8adcab34f4b497d49d10ada3c6f97f4d1a7e70364be017cf6b88efb6",
+            "initial_status": "PAUSED",
+            "daily_budget_minor": 5000
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "stg-06-missing-buyer-exclusion",
+      "function": "stage_preflight_ir",
+      "input": [
+        {
+          "plan_id": "pln1",
+          "status": "READY",
+          "verdict": "PASS",
+          "channel": "meta",
+          "currency": "USD",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "arms": [
+            {
+              "arm_id": "arm-b",
+              "daily_budget_minor": 5000,
+              "tagged_url": "https://example.com?b=1",
+              "hook_headline": "B",
+              "primary_copy": "Copy B"
+            },
+            {
+              "arm_id": "arm-a",
+              "daily_budget_minor": 3000,
+              "tagged_url": "https://example.com?a=1",
+              "hook_headline": "A",
+              "primary_copy": "Copy A"
+            }
+          ]
+        },
+        {
+          "match_id": "m1",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "verdict": "PASS"
+        },
+        {
+          "mandate_id": "mnd1",
+          "currency": "USD",
+          "exclude_existing_customers_sha256": ""
+        }
+      ],
+      "expected": {
+        "verdict": "BLOCKED",
+        "initial_status": "PAUSED",
+        "reason_codes": [
+          "MANDATE_MISSING_EXCLUDE_EXISTING_CUSTOMERS"
+        ],
+        "claims": [
+          {
+            "arm_id": "arm-a",
+            "claim_key": "4c5856af18428d7f98c66ace11447a16e4afd640f6fcd75b9357d5fddbdf6095",
+            "initial_status": "PAUSED",
+            "daily_budget_minor": 3000
+          },
+          {
+            "arm_id": "arm-b",
+            "claim_key": "5f04f81f8adcab34f4b497d49d10ada3c6f97f4d1a7e70364be017cf6b88efb6",
+            "initial_status": "PAUSED",
+            "daily_budget_minor": 5000
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "stg-07-mandate-currency-mismatch",
+      "function": "stage_preflight_ir",
+      "input": [
+        {
+          "plan_id": "pln1",
+          "status": "READY",
+          "verdict": "PASS",
+          "channel": "meta",
+          "currency": "USD",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "arms": [
+            {
+              "arm_id": "arm-b",
+              "daily_budget_minor": 5000,
+              "tagged_url": "https://example.com?b=1",
+              "hook_headline": "B",
+              "primary_copy": "Copy B"
+            },
+            {
+              "arm_id": "arm-a",
+              "daily_budget_minor": 3000,
+              "tagged_url": "https://example.com?a=1",
+              "hook_headline": "A",
+              "primary_copy": "Copy A"
+            }
+          ]
+        },
+        {
+          "match_id": "m1",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "verdict": "PASS"
+        },
+        {
+          "mandate_id": "mnd1",
+          "currency": "EUR",
+          "exclude_existing_customers_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "expected": {
+        "verdict": "BLOCKED",
+        "initial_status": "PAUSED",
+        "reason_codes": [
+          "MANDATE_CURRENCY_MISMATCH"
+        ],
+        "claims": [
+          {
+            "arm_id": "arm-a",
+            "claim_key": "4c5856af18428d7f98c66ace11447a16e4afd640f6fcd75b9357d5fddbdf6095",
+            "initial_status": "PAUSED",
+            "daily_budget_minor": 3000
+          },
+          {
+            "arm_id": "arm-b",
+            "claim_key": "5f04f81f8adcab34f4b497d49d10ada3c6f97f4d1a7e70364be017cf6b88efb6",
+            "initial_status": "PAUSED",
+            "daily_budget_minor": 5000
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "stg-08-zero-budget-arm",
+      "function": "stage_preflight_ir",
+      "input": [
+        {
+          "plan_id": "pln1",
+          "status": "READY",
+          "verdict": "PASS",
+          "channel": "meta",
+          "currency": "USD",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "arms": [
+            {
+              "arm_id": "arm-b",
+              "daily_budget_minor": 0,
+              "tagged_url": "https://example.com?b=1",
+              "hook_headline": "B",
+              "primary_copy": "Copy B"
+            },
+            {
+              "arm_id": "arm-a",
+              "daily_budget_minor": 3000,
+              "tagged_url": "https://example.com?a=1",
+              "hook_headline": "A",
+              "primary_copy": "Copy A"
+            }
+          ]
+        },
+        {
+          "match_id": "m1",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "verdict": "PASS"
+        },
+        {
+          "mandate_id": "mnd1",
+          "currency": "USD",
+          "exclude_existing_customers_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "expected": {
+        "verdict": "BLOCKED",
+        "initial_status": "PAUSED",
+        "reason_codes": [
+          "ARM_arm-b_INVALID_DAILY_BUDGET_MINOR"
+        ],
+        "claims": [
+          {
+            "arm_id": "arm-a",
+            "claim_key": "4c5856af18428d7f98c66ace11447a16e4afd640f6fcd75b9357d5fddbdf6095",
+            "initial_status": "PAUSED",
+            "daily_budget_minor": 3000
+          },
+          {
+            "arm_id": "arm-b",
+            "claim_key": "5f04f81f8adcab34f4b497d49d10ada3c6f97f4d1a7e70364be017cf6b88efb6",
+            "initial_status": "PAUSED",
+            "daily_budget_minor": 0
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "stg-09-bool-budget-arm",
+      "function": "stage_preflight_ir",
+      "input": [
+        {
+          "plan_id": "pln1",
+          "status": "READY",
+          "verdict": "PASS",
+          "channel": "meta",
+          "currency": "USD",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "arms": [
+            {
+              "arm_id": "arm-b",
+              "daily_budget_minor": 5000,
+              "tagged_url": "https://example.com?b=1",
+              "hook_headline": "B",
+              "primary_copy": "Copy B"
+            },
+            {
+              "arm_id": "arm-a",
+              "daily_budget_minor": true,
+              "tagged_url": "https://example.com?a=1",
+              "hook_headline": "A",
+              "primary_copy": "Copy A"
+            }
+          ]
+        },
+        {
+          "match_id": "m1",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "verdict": "PASS"
+        },
+        {
+          "mandate_id": "mnd1",
+          "currency": "USD",
+          "exclude_existing_customers_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "expected": {
+        "verdict": "BLOCKED",
+        "initial_status": "PAUSED",
+        "reason_codes": [
+          "ARM_arm-a_INVALID_DAILY_BUDGET_MINOR"
+        ],
+        "claims": [
+          {
+            "arm_id": "arm-a",
+            "claim_key": "4c5856af18428d7f98c66ace11447a16e4afd640f6fcd75b9357d5fddbdf6095",
+            "initial_status": "PAUSED",
+            "daily_budget_minor": null
+          },
+          {
+            "arm_id": "arm-b",
+            "claim_key": "5f04f81f8adcab34f4b497d49d10ada3c6f97f4d1a7e70364be017cf6b88efb6",
+            "initial_status": "PAUSED",
+            "daily_budget_minor": 5000
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "stg-10-empty-arms",
+      "function": "stage_preflight_ir",
+      "input": [
+        {
+          "plan_id": "pln1",
+          "status": "READY",
+          "verdict": "PASS",
+          "channel": "meta",
+          "currency": "USD",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "arms": []
+        },
+        {
+          "match_id": "m1",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "verdict": "PASS"
+        },
+        {
+          "mandate_id": "mnd1",
+          "currency": "USD",
+          "exclude_existing_customers_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "expected": {
+        "verdict": "BLOCKED",
+        "initial_status": "PAUSED",
+        "reason_codes": [
+          "PLAN_CHANNEL_OR_ARMS_INVALID"
+        ],
+        "claims": []
+      }
+    },
+    {
+      "case_id": "stg-11-missing-tagged-url",
+      "function": "stage_preflight_ir",
+      "input": [
+        {
+          "plan_id": "pln1",
+          "status": "READY",
+          "verdict": "PASS",
+          "channel": "meta",
+          "currency": "USD",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "arms": [
+            {
+              "arm_id": "arm-b",
+              "daily_budget_minor": 5000,
+              "tagged_url": "",
+              "hook_headline": "B",
+              "primary_copy": "Copy B"
+            },
+            {
+              "arm_id": "arm-a",
+              "daily_budget_minor": 3000,
+              "tagged_url": "https://example.com?a=1",
+              "hook_headline": "A",
+              "primary_copy": "Copy A"
+            }
+          ]
+        },
+        {
+          "match_id": "m1",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "verdict": "PASS"
+        },
+        {
+          "mandate_id": "mnd1",
+          "currency": "USD",
+          "exclude_existing_customers_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "expected": {
+        "verdict": "BLOCKED",
+        "initial_status": "PAUSED",
+        "reason_codes": [
+          "ARM_arm-b_INCOMPLETE_CREATIVE_SPEC"
+        ],
+        "claims": [
+          {
+            "arm_id": "arm-a",
+            "claim_key": "4c5856af18428d7f98c66ace11447a16e4afd640f6fcd75b9357d5fddbdf6095",
+            "initial_status": "PAUSED",
+            "daily_budget_minor": 3000
+          },
+          {
+            "arm_id": "arm-b",
+            "claim_key": "5f04f81f8adcab34f4b497d49d10ada3c6f97f4d1a7e70364be017cf6b88efb6",
+            "initial_status": "PAUSED",
+            "daily_budget_minor": 5000
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "stg-12-mandate-not-object",
+      "function": "stage_preflight_ir",
+      "input": [
+        {
+          "plan_id": "pln1",
+          "status": "READY",
+          "verdict": "PASS",
+          "channel": "meta",
+          "currency": "USD",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "arms": [
+            {
+              "arm_id": "arm-b",
+              "daily_budget_minor": 5000,
+              "tagged_url": "https://example.com?b=1",
+              "hook_headline": "B",
+              "primary_copy": "Copy B"
+            },
+            {
+              "arm_id": "arm-a",
+              "daily_budget_minor": 3000,
+              "tagged_url": "https://example.com?a=1",
+              "hook_headline": "A",
+              "primary_copy": "Copy A"
+            }
+          ]
+        },
+        {
+          "match_id": "m1",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "verdict": "PASS"
+        },
+        "not-dict"
+      ],
+      "expected": {
+        "verdict": "BLOCKED",
+        "initial_status": "PAUSED",
+        "reason_codes": [
+          "input_not_object"
+        ],
+        "claims": []
+      }
+    },
+    {
+      "case_id": "stg-13-workspace-root-affects-claim-key",
+      "function": "stage_preflight_ir",
+      "input": [
+        {
+          "plan_id": "pln1",
+          "status": "READY",
+          "verdict": "PASS",
+          "channel": "meta",
+          "currency": "USD",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "arms": [
+            {
+              "arm_id": "arm-b",
+              "daily_budget_minor": 5000,
+              "tagged_url": "https://example.com?b=1",
+              "hook_headline": "B",
+              "primary_copy": "Copy B"
+            },
+            {
+              "arm_id": "arm-a",
+              "daily_budget_minor": 3000,
+              "tagged_url": "https://example.com?a=1",
+              "hook_headline": "A",
+              "primary_copy": "Copy A"
+            }
+          ]
+        },
+        {
+          "match_id": "m1",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "verdict": "PASS"
+        },
+        {
+          "mandate_id": "mnd1",
+          "currency": "USD",
+          "exclude_existing_customers_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "expected": {
+        "verdict": "PASS",
+        "initial_status": "PAUSED",
+        "reason_codes": [],
+        "claims": [
+          {
+            "arm_id": "arm-a",
+            "claim_key": "160bedf19c9daf9f99ae0ca9c8f3f6433774870d1f09b023f0164f7887706111",
+            "initial_status": "PAUSED",
+            "daily_budget_minor": 3000
+          },
+          {
+            "arm_id": "arm-b",
+            "claim_key": "98b30fe0ddd259bd941ba1f5599c47588d796dff42d8ab2426c67f69056c5e84",
+            "initial_status": "PAUSED",
+            "daily_budget_minor": 5000
+          }
+        ]
+      },
+      "kwargs": {
+        "workspace_root": "ws-alt"
+      }
+    },
+    {
+      "case_id": "stg-14-missing-plan-sha",
+      "function": "stage_preflight_ir",
+      "input": [
+        {
+          "plan_id": "pln1",
+          "status": "READY",
+          "verdict": "PASS",
+          "channel": "meta",
+          "currency": "USD",
+          "plan_sha256": "",
+          "arms": [
+            {
+              "arm_id": "arm-b",
+              "daily_budget_minor": 5000,
+              "tagged_url": "https://example.com?b=1",
+              "hook_headline": "B",
+              "primary_copy": "Copy B"
+            },
+            {
+              "arm_id": "arm-a",
+              "daily_budget_minor": 3000,
+              "tagged_url": "https://example.com?a=1",
+              "hook_headline": "A",
+              "primary_copy": "Copy A"
+            }
+          ]
+        },
+        {
+          "match_id": "m1",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "verdict": "PASS"
+        },
+        {
+          "mandate_id": "mnd1",
+          "currency": "USD",
+          "exclude_existing_customers_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "expected": {
+        "verdict": "BLOCKED",
+        "initial_status": "PAUSED",
+        "reason_codes": [
+          "MATCH_PLAN_SHA_MISMATCH"
+        ],
+        "claims": []
+      }
+    },
+    {
+      "case_id": "stg-15-empty-arm-id",
+      "function": "stage_preflight_ir",
+      "input": [
+        {
+          "plan_id": "pln1",
+          "status": "READY",
+          "verdict": "PASS",
+          "channel": "meta",
+          "currency": "USD",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "arms": [
+            {
+              "arm_id": "",
+              "daily_budget_minor": 5000,
+              "tagged_url": "https://example.com?b=1",
+              "hook_headline": "B",
+              "primary_copy": "Copy B"
+            },
+            {
+              "arm_id": "arm-a",
+              "daily_budget_minor": 3000,
+              "tagged_url": "https://example.com?a=1",
+              "hook_headline": "A",
+              "primary_copy": "Copy A"
+            }
+          ]
+        },
+        {
+          "match_id": "m1",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "verdict": "PASS"
+        },
+        {
+          "mandate_id": "mnd1",
+          "currency": "USD",
+          "exclude_existing_customers_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "expected": {
+        "verdict": "BLOCKED",
+        "initial_status": "PAUSED",
+        "reason_codes": [
+          "ARM_0_MISSING_ARM_ID"
+        ],
+        "claims": [
+          {
+            "arm_id": "arm-a",
+            "claim_key": "4c5856af18428d7f98c66ace11447a16e4afd640f6fcd75b9357d5fddbdf6095",
+            "initial_status": "PAUSED",
+            "daily_budget_minor": 3000
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "stg-16-multi-reasons-sorted",
+      "function": "stage_preflight_ir",
+      "input": [
+        {
+          "plan_id": "pln1",
+          "status": "DRAFT",
+          "verdict": "PASS",
+          "channel": "meta",
+          "currency": "USD",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "arms": [
+            {
+              "arm_id": "arm-b",
+              "daily_budget_minor": 5000,
+              "tagged_url": "https://example.com?b=1",
+              "hook_headline": "B",
+              "primary_copy": "Copy B"
+            },
+            {
+              "arm_id": "arm-a",
+              "daily_budget_minor": 3000,
+              "tagged_url": "https://example.com?a=1",
+              "hook_headline": "A",
+              "primary_copy": "Copy A"
+            }
+          ]
+        },
+        {
+          "match_id": "m1",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "verdict": "FAIL"
+        },
+        {
+          "mandate_id": "mnd1",
+          "currency": "USD",
+          "exclude_existing_customers_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "expected": {
+        "verdict": "BLOCKED",
+        "initial_status": "PAUSED",
+        "reason_codes": [
+          "MATCH_VERDICT_NOT_PASSING",
+          "PLAN_NOT_READY_OR_VERDICT_NOT_PASSING"
+        ],
+        "claims": [
+          {
+            "arm_id": "arm-a",
+            "claim_key": "4c5856af18428d7f98c66ace11447a16e4afd640f6fcd75b9357d5fddbdf6095",
+            "initial_status": "PAUSED",
+            "daily_budget_minor": 3000
+          },
+          {
+            "arm_id": "arm-b",
+            "claim_key": "5f04f81f8adcab34f4b497d49d10ada3c6f97f4d1a7e70364be017cf6b88efb6",
+            "initial_status": "PAUSED",
+            "daily_budget_minor": 5000
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "ed-01-sign-verify-pass",
+      "function": "review_ed25519_ir",
+      "input": {
+        "seed_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "message_hex": "61646f766f2d706163652d69722d766563746f722d31",
+        "expected_public_key_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "expected_signature_hex": "fbbb99f1f3db723b633d4dd81068a3be9cbc2e3789212ea95b7530bcc080acd47670320641284ac49c531e08956564ebc4e8467425732cebf0a8954beab22405"
+      },
+      "expected": {
+        "verdict": "PASS",
+        "reason": "verified",
+        "message_sha256": "aabba651be05f1d2c02cd826ac11d4fb6532da87bbedc937e4c764862a0720c9"
+      }
+    },
+    {
+      "case_id": "ed-02-verify-pass",
+      "function": "review_ed25519_ir",
+      "input": {
+        "public_key_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "message_hex": "61646f766f2d706163652d69722d766563746f722d31",
+        "signature_hex": "fbbb99f1f3db723b633d4dd81068a3be9cbc2e3789212ea95b7530bcc080acd47670320641284ac49c531e08956564ebc4e8467425732cebf0a8954beab22405"
+      },
+      "expected": {
+        "verdict": "PASS",
+        "reason": "verified",
+        "message_sha256": "aabba651be05f1d2c02cd826ac11d4fb6532da87bbedc937e4c764862a0720c9"
+      }
+    },
+    {
+      "case_id": "ed-03-verify-tampered-message",
+      "function": "review_ed25519_ir",
+      "input": {
+        "public_key_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "message_hex": "74616d7065726564",
+        "signature_hex": "fbbb99f1f3db723b633d4dd81068a3be9cbc2e3789212ea95b7530bcc080acd47670320641284ac49c531e08956564ebc4e8467425732cebf0a8954beab22405"
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "reason": "signature_invalid",
+        "message_sha256": "d121be3103007b41edf96f8262925f8c7d61894afe9a041843b631f69445bc57"
+      }
+    },
+    {
+      "case_id": "ed-04-verify-wrong-signature-same-len",
+      "function": "review_ed25519_ir",
+      "input": {
+        "public_key_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "message_hex": "61646f766f2d706163652d69722d766563746f722d31",
+        "signature_hex": "f0901ffe8ddc289c441c790137f3aafb0dfc7fde203bd6862b5b0a2e2bd8cf85439ecd6a44eeeb385918cbfa5391608a27578b2c86c7ef2c7b4758b31c4c5b0d"
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "reason": "signature_invalid",
+        "message_sha256": "aabba651be05f1d2c02cd826ac11d4fb6532da87bbedc937e4c764862a0720c9"
+      }
+    },
+    {
+      "case_id": "ed-05-seed-wrong-length",
+      "function": "review_ed25519_ir",
+      "input": {
+        "seed_hex": "00000000000000000000000000000000000000000000000000000000000000",
+        "message_hex": "61646f766f2d706163652d69722d766563746f722d31"
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "reason": "seed_hex_wrong_length"
+      }
+    },
+    {
+      "case_id": "ed-06-invalid-hex",
+      "function": "review_ed25519_ir",
+      "input": {
+        "public_key_hex": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+        "message_hex": "61646f766f2d706163652d69722d766563746f722d31",
+        "signature_hex": "fbbb99f1f3db723b633d4dd81068a3be9cbc2e3789212ea95b7530bcc080acd47670320641284ac49c531e08956564ebc4e8467425732cebf0a8954beab22405"
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "reason": "public_key_hex_invalid_hex"
+      }
+    },
+    {
+      "case_id": "ed-07-pubkey-short",
+      "function": "review_ed25519_ir",
+      "input": {
+        "public_key_hex": "00000000000000000000000000000000",
+        "message_hex": "61646f766f2d706163652d69722d766563746f722d31",
+        "signature_hex": "fbbb99f1f3db723b633d4dd81068a3be9cbc2e3789212ea95b7530bcc080acd47670320641284ac49c531e08956564ebc4e8467425732cebf0a8954beab22405"
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "reason": "public_key_hex_wrong_length"
+      }
+    },
+    {
+      "case_id": "ed-08-sig-short",
+      "function": "review_ed25519_ir",
+      "input": {
+        "public_key_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "message_hex": "61646f766f2d706163652d69722d766563746f722d31",
+        "signature_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "reason": "signature_hex_wrong_length"
+      }
+    },
+    {
+      "case_id": "ed-09-missing-message",
+      "function": "review_ed25519_ir",
+      "input": {
+        "public_key_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "signature_hex": "fbbb99f1f3db723b633d4dd81068a3be9cbc2e3789212ea95b7530bcc080acd47670320641284ac49c531e08956564ebc4e8467425732cebf0a8954beab22405"
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "reason": "message_missing"
+      }
+    },
+    {
+      "case_id": "ed-10-non-object",
+      "function": "review_ed25519_ir",
+      "input": null,
+      "expected": {
+        "verdict": "FAIL",
+        "reason": "payload_not_object"
+      }
+    },
+    {
+      "case_id": "ed-11-utf8-message-pass",
+      "function": "review_ed25519_ir",
+      "input": {
+        "public_key_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "message_utf8": "你好 Adovo",
+        "signature_hex": "729c907f2b169fe7285d8411b7c3d07f41bd8fbf2acacf3cc15de660ee4ff70c32998d7c5c506fd557fed721c70b32ee43d6ce9539893cd13ea3678f4686e106"
+      },
+      "expected": {
+        "verdict": "PASS",
+        "reason": "verified",
+        "message_sha256": "8e35c711d88d9adf6253123f4fd5e4296f62a42b137430a1dbdff1587fde9812"
+      }
+    },
+    {
+      "case_id": "ed-12-derived-pub-mismatch",
+      "function": "review_ed25519_ir",
+      "input": {
+        "seed_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "message_hex": "61646f766f2d706163652d69722d766563746f722d31",
+        "expected_public_key_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "reason": "derived_public_key_mismatch"
+      }
+    },
+    {
+      "case_id": "ed-13-expected-sig-mismatch",
+      "function": "review_ed25519_ir",
+      "input": {
+        "seed_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "message_hex": "61646f766f2d706163652d69722d766563746f722d31",
+        "expected_signature_hex": "f0901ffe8ddc289c441c790137f3aafb0dfc7fde203bd6862b5b0a2e2bd8cf85439ecd6a44eeeb385918cbfa5391608a27578b2c86c7ef2c7b4758b31c4c5b0d"
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "reason": "signature_mismatch"
+      }
+    },
+    {
+      "case_id": "ed-14-noncanonical-s-refused",
+      "function": "review_ed25519_ir",
+      "input": {
+        "public_key_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "message_hex": "61646f766f2d706163652d69722d766563746f722d31",
+        "signature_hex": "fbbb99f1f3db723b633d4dd81068a3be9cbc2e3789212ea95b7530bcc080acd4edd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010"
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "reason": "signature_invalid",
+        "message_sha256": "aabba651be05f1d2c02cd826ac11d4fb6532da87bbedc937e4c764862a0720c9"
+      }
+    },
+    {
+      "case_id": "ed-15-zero-pubkey-small-order",
+      "function": "review_ed25519_ir",
+      "input": {
+        "public_key_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+        "message_hex": "61646f766f2d706163652d69722d766563746f722d31",
+        "signature_hex": "fbbb99f1f3db723b633d4dd81068a3be9cbc2e3789212ea95b7530bcc080acd47670320641284ac49c531e08956564ebc4e8467425732cebf0a8954beab22405"
+      },
+      "expected": {
+        "verdict": "FAIL",
+        "reason": "signature_invalid",
+        "message_sha256": "aabba651be05f1d2c02cd826ac11d4fb6532da87bbedc937e4c764862a0720c9"
+      }
+    },
+    {
+      "case_id": "ed-16-empty-message-pass",
+      "function": "review_ed25519_ir",
+      "input": {
+        "public_key_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "message_hex": "",
+        "signature_hex": "9ca53579530654d5c3df77089ef45eda613e2fedf670e96bedac4639504e5845ef4b95d5793077233dd16817b2532e9c5525872a73a4ad74b759369a9e05c102"
+      },
+      "expected": {
+        "verdict": "PASS",
+        "reason": "verified",
+        "message_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    }
+  ]
+}

@@ -399,3 +399,60 @@ def run_circuit_breaker_tick(
     if paused_actions:
         store.update_state(lifecycle="guard_paused")
     return {"checked": len(rows), "paused_count": len(paused_actions), "resolutions": paused_actions}
+
+
+def stage_preflight_ir(
+    plan: Mapping[str, Any],
+    match: Mapping[str, Any],
+    mandate: Mapping[str, Any],
+    *,
+    workspace_root: str = "ir-preflight",
+) -> Dict[str, Any]:
+    """Pure JSON staging preflight mirroring gate order; returns PAUSED plan claims without I/O."""
+    reasons: List[str] = []
+    if not isinstance(plan, Mapping) or not isinstance(match, Mapping) or not isinstance(mandate, Mapping):
+        return {"verdict": "BLOCKED", "initial_status": "PAUSED", "reason_codes": ["input_not_object"], "claims": []}
+    if plan.get("status") != "READY" or not is_passing(str(plan.get("verdict") or "")):
+        reasons.append("PLAN_NOT_READY_OR_VERDICT_NOT_PASSING")
+    plan_sha = plan.get("plan_sha256")
+    if not plan_sha or match.get("plan_sha256") != plan_sha:
+        reasons.append("MATCH_PLAN_SHA_MISMATCH")
+    if not is_passing(str(match.get("verdict") or "")):
+        reasons.append("MATCH_VERDICT_NOT_PASSING")
+    if not mandate.get("exclude_existing_customers_sha256"):
+        reasons.append("MANDATE_MISSING_EXCLUDE_EXISTING_CUSTOMERS")
+    if mandate.get("currency") and plan.get("currency") and mandate["currency"] != plan["currency"]:
+        reasons.append("MANDATE_CURRENCY_MISMATCH")
+    channel = str(plan.get("channel") or "")
+    arms = plan.get("arms")
+    claims: List[Dict[str, Any]] = []
+    if not channel or not isinstance(arms, list) or not arms:
+        reasons.append("PLAN_CHANNEL_OR_ARMS_INVALID")
+        arms = arms if isinstance(arms, list) else []
+    for idx, arm in enumerate(arms):
+        if not isinstance(arm, Mapping):
+            reasons.append("ARM_%d_NOT_OBJECT" % idx)
+            continue
+        arm_id = str(arm.get("arm_id") or "")
+        budget = arm.get("daily_budget_minor")
+        if not arm_id:
+            reasons.append("ARM_%d_MISSING_ARM_ID" % idx)
+        if isinstance(budget, bool) or not isinstance(budget, int) or budget <= 0:
+            reasons.append("ARM_%s_INVALID_DAILY_BUDGET_MINOR" % (arm_id or idx))
+        if not arm.get("tagged_url") or not arm.get("hook_headline") or not arm.get("primary_copy"):
+            reasons.append("ARM_%s_INCOMPLETE_CREATIVE_SPEC" % (arm_id or idx))
+        if arm_id and plan_sha and channel:
+            claims.append({
+                "arm_id": arm_id,
+                "claim_key": _compute_claim_key(workspace_root, channel, str(plan_sha), arm_id),
+                "initial_status": "PAUSED",
+                "daily_budget_minor": budget if isinstance(budget, int) and not isinstance(budget, bool) else None,
+            })
+    claims.sort(key=lambda c: c["arm_id"])
+    reason_codes = sorted(set(reasons))
+    return {
+        "verdict": "PASS" if not reason_codes else "BLOCKED",
+        "initial_status": "PAUSED",
+        "reason_codes": reason_codes,
+        "claims": claims,
+    }

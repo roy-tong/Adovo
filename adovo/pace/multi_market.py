@@ -122,3 +122,68 @@ def consolidate_multi_market_storefronts(
     store.save_artifact("exports", consolidation_id, doc)
     store.append_event("multi_market.consolidated", {"consolidation_id": consolidation_id, "markets": len(market_rows)})
     return doc
+
+
+def review_fx_consolidation_ir(doc: Mapping[str, Any]) -> Dict[str, Any]:
+    """Pure JSON IR review of a locked-FX consolidation document; no I/O."""
+    errors: List[str] = []
+    if not isinstance(doc, Mapping):
+        return {"verdict": "FAIL", "errors": ["doc_not_object"]}
+    if doc.get("schema") != SCHEMA_FX_CONSOLIDATION:
+        errors.append("schema_mismatch")
+    try:
+        rep = require_currency(doc.get("reporting_currency"))
+    except ValueError:
+        rep = ""
+        errors.append("invalid_reporting_currency")
+    date = doc.get("fx_effective_date")
+    if not isinstance(date, str) or not date.strip():
+        errors.append("missing_fx_effective_date")
+    rates = doc.get("fx_rates_to_reporting")
+    if not isinstance(rates, Mapping) or not rates:
+        errors.append("fx_rates_missing")
+        rates = {}
+    else:
+        for code, rate in rates.items():
+            try:
+                require_currency(code)
+            except ValueError:
+                errors.append("invalid_fx_currency_%s" % code)
+            if isinstance(rate, bool) or not isinstance(rate, (int, float)) or rate <= 0:
+                errors.append("non_positive_fx_rate_%s" % code)
+        if rep and rep in rates and rates[rep] != 1.0:
+            errors.append("reporting_currency_rate_not_one")
+    expected_sha = canonical_sha256({"reporting_currency": doc.get("reporting_currency"), "effective_date": date, "rates": doc.get("fx_rates_to_reporting")})
+    if doc.get("fx_table_sha256") != expected_sha:
+        errors.append("fx_table_sha256_mismatch")
+    markets = doc.get("markets")
+    if not isinstance(markets, list):
+        errors.append("markets_not_list")
+        markets = []
+    for idx, row in enumerate(markets):
+        if not isinstance(row, Mapping):
+            errors.append("market_%d_not_object" % idx)
+            continue
+        native_curr = row.get("native_currency")
+        if native_curr not in rates:
+            errors.append("market_%d_missing_fx_rate" % idx)
+            continue
+        native = row.get("native") or {}
+        reporting = row.get("reporting") or {}
+        if not isinstance(native, Mapping) or not isinstance(reporting, Mapping):
+            errors.append("market_%d_totals_not_object" % idx)
+            continue
+        for key in ("ad_spend_minor", "net_revenue_minor"):
+            val = native.get(key)
+            if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+                errors.append("market_%d_invalid_native_%s" % (idx, key))
+        if native.get("currency", native_curr) != native_curr or reporting.get("currency") != rep:
+            errors.append("market_%d_currency_label_mismatch" % idx)
+        for nkey, rkey in (("ad_spend_minor", "ad_spend_minor"), ("net_revenue_minor", "net_revenue_minor"), ("gross_profit_minor", "gross_profit_minor")):
+            nval = native.get(nkey)
+            rval = reporting.get(rkey)
+            if isinstance(nval, int) and not isinstance(nval, bool) and isinstance(rval, int) and not isinstance(rval, bool):
+                rate = rates.get(native_curr)
+                if isinstance(rate, (int, float)) and not isinstance(rate, bool) and rate > 0 and int(round(nval * rate)) != rval:
+                    errors.append("market_%d_reporting_%s_conversion_mismatch" % (idx, rkey))
+    return {"verdict": "PASS" if not errors else "FAIL", "errors": sorted(set(errors))}

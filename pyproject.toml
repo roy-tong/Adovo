@@ -22,7 +22,7 @@ Issues = "https://github.com/roy-tong/Adovo/issues"
 family = ["ovo-lab>=1.4.0"]
 
 [project.scripts]
-adovo = "adovo.cli:main"
+adovo = "adovo.fast_cli:main"
 adovo-mcp = "adovo.mcp:main"
 
 [tool.setuptools]
