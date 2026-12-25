@@ -122,3 +122,49 @@ def verify(public_key: bytes, message: bytes, signature: bytes) -> bool:
         return False
     k = int.from_bytes(hashlib.sha512(signature[:32] + public_key + message).digest(), "little") % _L
     return _eq(_mul(_B, s), _add(big_r, _mul(big_a, k)))
+
+
+def review_ed25519_ir(payload: Mapping[str, Any]) -> Dict[str, Any]:
+    """Pure JSON Ed25519 sign/verify check using caller-supplied test vectors only."""
+    if not isinstance(payload, dict):
+        return {"verdict": "FAIL", "reason": "payload_not_object"}
+
+    def _hex_bytes(key: str, expected_len: Optional[int] = None) -> bytes:
+        raw = payload.get(key)
+        if not isinstance(raw, str):
+            raise ValueError(key + "_not_string")
+        try:
+            data = bytes.fromhex(raw)
+        except ValueError:
+            raise ValueError(key + "_invalid_hex")
+        if expected_len is not None and len(data) != expected_len:
+            raise ValueError(key + "_wrong_length")
+        return data
+
+    try:
+        if "message_hex" in payload:
+            message = _hex_bytes("message_hex")
+        elif "message_utf8" in payload and isinstance(payload["message_utf8"], str):
+            message = payload["message_utf8"].encode("utf-8")
+        else:
+            raise ValueError("message_missing")
+        if "seed_hex" in payload:
+            seed = _hex_bytes("seed_hex", 32)
+            pub = public_key_from_seed(seed)
+            sig = sign(seed, message)
+            if payload.get("expected_public_key_hex") and pub.hex() != str(payload["expected_public_key_hex"]).lower():
+                return {"verdict": "FAIL", "reason": "derived_public_key_mismatch"}
+            if payload.get("expected_signature_hex") and sig.hex() != str(payload["expected_signature_hex"]).lower():
+                return {"verdict": "FAIL", "reason": "signature_mismatch"}
+            ok = verify(pub, message, sig)
+        else:
+            pub = _hex_bytes("public_key_hex", 32)
+            sig = _hex_bytes("signature_hex", 64)
+            ok = verify(pub, message, sig)
+    except ValueError as exc:
+        return {"verdict": "FAIL", "reason": str(exc)}
+    return {
+        "verdict": "PASS" if ok else "FAIL",
+        "reason": "verified" if ok else "signature_invalid",
+        "message_sha256": hashlib.sha256(message).hexdigest(),
+    }
