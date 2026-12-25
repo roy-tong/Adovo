@@ -21,6 +21,7 @@ from adovo.pace.experiment_ir import compile_experiment_plan
 from adovo.pace.mandate import CONFIRMATION_PHRASE, create_draft_mandate, issue_signoff_token, sign_mandate_cli_only
 from adovo.schemas import LIVE_API_CHANNELS, SUPPORTED_CHANNELS
 from adovo.store import PaceStore
+from tests.approval_testkit import approve_mandate
 
 
 class ChannelStrategyTest(unittest.TestCase):
@@ -171,11 +172,7 @@ class ChannelStrategyTest(unittest.TestCase):
             target_nc_cac_minor=5000, exclude_existing_customers_sha256="hash",
         )
         self.assertEqual("xiaohongshu", draft["authorized_channels"][0]["channel"])
-        token = issue_signoff_token(self.store, draft["mandate_id"])
-        sign_mandate_cli_only(
-            self.store, draft["mandate_id"], signed_by="operator",
-            token_nonce=token["nonce"], confirmation_phrase=CONFIRMATION_PHRASE,
-        )
+        approve_mandate(self.store, draft)
         reasoning = self.ws / "reasoning.json"
         reasoning.write_text(json.dumps({"chains": [{
             "chain_id": "CN01", "status": "validated",

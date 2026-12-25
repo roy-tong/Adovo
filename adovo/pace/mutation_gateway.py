@@ -14,7 +14,7 @@ from ..schemas import (
 )
 from ..store import PaceStore
 from ..verdicts import is_passing
-from .mandate import require_active_signed_mandate
+from .mandate import authorize_mutation_mandate, load_mandate_for_planning
 from .rbac_approval import require_role_approval
 
 
@@ -37,7 +37,7 @@ def stage_experiment_paused(
     mandate_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Idempotently push verified experiment arms as PAUSED drafts and verify independent readback."""
-    mandate = require_active_signed_mandate(store, mandate_id)
+    mandate = authorize_mutation_mandate(store, adapter=adapter, mandate_id=mandate_id, action="stage_paused")
     plan = store.load_artifact("plans", plan_id)
     match = store.load_artifact("matches", match_id)
 
@@ -65,6 +65,18 @@ def stage_experiment_paused(
                 )
             receipts.append(json.loads(str(existing["payload_json"])))
             continue
+
+        authorize_mutation_mandate(
+            store,
+            adapter=adapter,
+            mandate_id=mandate["mandate_id"],
+            action="stage_paused",
+            channel=plan["channel"],
+            amount_minor=int(arm["daily_budget_minor"]),
+            plan_sha256=plan["plan_sha256"],
+            idempotency_key=claim_key,
+            consume_use=True,
+        )
 
         mutation_id = make_id("mut")
         now = utc_now_iso()
@@ -228,7 +240,6 @@ def activate_staged_adset(
     mandate_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Activate a PAUSED readback-verified ad set only after verifying an RBAC `approve_stage_live` approval."""
-    require_active_signed_mandate(store, mandate_id)
     with store._connect() as conn:
         row = conn.execute("SELECT * FROM mutation_claims WHERE claim_key = ?", (claim_key,)).fetchone()
     if row is None:
@@ -243,6 +254,16 @@ def activate_staged_adset(
         approval_id=approval_id,
         expected_action="approve_stage_live",
         expected_target_ids=(doc["mutation_id"], doc["plan_id"], claim_key, doc["arm_id"]),
+    )
+    authorize_mutation_mandate(
+        store,
+        adapter=adapter,
+        mandate_id=mandate_id,
+        action="activate_stage",
+        plan_sha256=doc.get("plan_sha256"),
+        channel=doc.get("channel"),
+        amount_minor=int(doc["desired_spec"]["daily_budget_minor"]),
+        consume_use=False,
     )
     remote_id = str(doc["remote_id"])
     readback = adapter.activate_adset(remote_id)
@@ -274,7 +295,7 @@ def adjust_budget_with_learning_lock(
     mandate_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Adjust ad set budget while enforcing Mandate cap and learning-phase max_scale_step_pct."""
-    mandate = require_active_signed_mandate(store, mandate_id)
+    mandate = load_mandate_for_planning(store, mandate_id)
     new_budget = require_minor_int(new_daily_budget_minor, "new_daily_budget_minor")
     with store._connect() as conn:
         row = conn.execute("SELECT * FROM mutation_claims WHERE claim_key = ?", (claim_key,)).fetchone()
@@ -295,6 +316,16 @@ def adjust_budget_with_learning_lock(
                 % (pct_jump, in_learning_phase, max_step_pct)
             )
 
+    authorize_mutation_mandate(
+        store,
+        adapter=adapter,
+        mandate_id=mandate_id,
+        action="adjust_budget",
+        plan_sha256=doc.get("plan_sha256"),
+        channel=doc.get("channel"),
+        amount_minor=new_budget,
+        consume_use=False,
+    )
     remote_id = str(doc["remote_id"])
     updated_remote = adapter.update_budget(remote_id, new_budget)
     doc["desired_spec"]["daily_budget_minor"] = new_budget
@@ -315,7 +346,7 @@ def run_circuit_breaker_tick(
     mandate_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Pause live ad sets immediately on SKU stockout, HTTP failure, CAPI outage, or stop-loss breach."""
-    mandate = require_active_signed_mandate(store, mandate_id)
+    mandate = load_mandate_for_planning(store, mandate_id)
     arm_stop_cap = int(mandate["budget_guards"]["arm_stop_loss_minor"])
     paused_actions: List[Dict[str, Any]] = []
 

@@ -16,7 +16,7 @@ from ..schemas import (
 from ..store import PaceStore
 from ..verdicts import aggregate_checks
 from .channel_catalog import CHANNEL_PLAYBOOKS, OBJECTIVES, get_playbook, normalize_channel
-from .mandate import require_active_signed_mandate
+from .mandate import load_mandate_for_planning
 
 ALLOWED_PROOF_MECHANISMS = (
     "defect_comparison",
@@ -73,7 +73,7 @@ def compile_experiment_plan(
     objective = (objective or "sales").strip().lower()
     if objective not in OBJECTIVES:
         raise ValueError("objective must be one of %s" % ", ".join(OBJECTIVES))
-    mandate = require_active_signed_mandate(store, mandate_id)
+    mandate = load_mandate_for_planning(store, mandate_id)
     projection = store.load_artifact("projections", projection_id)
     if projection.get("status") != "ACTIVE":
         raise ValueError("AngleProjection %s is %s; re-project before planning" % (projection_id, projection.get("status")))

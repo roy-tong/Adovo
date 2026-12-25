@@ -15,6 +15,7 @@ from adovo.pace.marginal_rebalance import compute_marginal_rebalance
 from adovo.pace.strategy_learning import compute_strategy_performance, channel_verified_performance_factors
 from adovo.adapters.overseas_read import InstagramReadConnector, YouTubeReadConnector, XAdsReadConnector
 from adovo.store import PaceStore
+from tests.approval_testkit import approve_mandate
 
 
 class R2CapabilitiesTest(unittest.TestCase):
@@ -27,8 +28,7 @@ class R2CapabilitiesTest(unittest.TestCase):
             currency="USD", channels=[{"channel": "meta", "account_id": "m1"}, {"channel": "tiktok", "account_id": "t1"}],
             daily_account_cap_minor=100000, arm_stop_loss_minor=20000, target_nc_cac_minor=5000, min_poas_x100=120, max_scale_step_pct=20,
         )
-        tok = issue_signoff_token(self.store, draft["mandate_id"])
-        sign_mandate_cli_only(self.store, draft["mandate_id"], signed_by="owner", token_nonce=tok["nonce"], confirmation_phrase=CONFIRMATION_PHRASE)
+        approve_mandate(self.store, draft)
 
     def tearDown(self) -> None:
         self.tmp.cleanup()

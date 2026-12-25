@@ -84,6 +84,9 @@ class CreativeIntelligenceTest(unittest.TestCase):
     def test_layer2_multimodal_review_evidence_quotes_and_dna_anti_collapse(self) -> None:
         rubric = build_review_rubric("wechat_official")
         self.assertEqual(5, len(rubric["rubric"]["dimensions"]))
+        self.assertIn("孤立数字", rubric["platform_playbook"]["visual_spec"]["text_density_rule"])
+        self.assertTrue(any("眉标" in ap for ap in rubric["platform_playbook"]["anti_patterns"]))
+        self.assertTrue(any("内部品牌" in ap for ap in rubric["platform_playbook"]["anti_patterns"]))
 
         # Rejects review without evidence quote
         bad_dims = _sample_wechat_dims()

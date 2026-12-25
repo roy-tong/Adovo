@@ -16,6 +16,7 @@ from adovo.pace.l3_acceptance import attach_l3_evidence, create_l3_pilot_protoco
 from adovo.pace.mandate import CONFIRMATION_PHRASE, create_draft_mandate, issue_signoff_token, sign_mandate_cli_only
 from adovo.pace.message_match import check_experiment_message_match
 from adovo.store import PaceStore
+from tests.approval_testkit import approve_mandate
 
 
 class ControlledAndL3Test(unittest.TestCase):
@@ -29,8 +30,7 @@ class ControlledAndL3Test(unittest.TestCase):
             daily_account_cap_minor=50000, arm_stop_loss_minor=15000, target_nc_cac_minor=5000,
             exclude_existing_customers_sha256="buyerhash",
         )
-        tok = issue_signoff_token(self.store, draft["mandate_id"])
-        self.mandate = sign_mandate_cli_only(self.store, draft["mandate_id"], signed_by="owner", token_nonce=tok["nonce"], confirmation_phrase=CONFIRMATION_PHRASE)
+        self.mandate = approve_mandate(self.store, draft)
         reasoning = self.ws / "reasoning.json"
         reasoning.write_text(json.dumps({"chains": [{
             "chain_id": "CN", "status": "validated", "scene": {"trigger": "sizing"},

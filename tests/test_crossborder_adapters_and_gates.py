@@ -20,6 +20,7 @@ from adovo.pace.message_match import check_experiment_message_match
 from adovo.pace.mutation_gateway import stage_experiment_paused
 from adovo.store import PaceStore
 from adovo.verdicts import CANONICAL_VERDICTS, CHECK_TO_CANONICAL, CHECK_VERDICTS, aggregate_checks
+from tests.approval_testkit import approve_mandate
 
 
 class CrossBorderAdaptersAndGatesTest(unittest.TestCase):
@@ -50,14 +51,7 @@ class CrossBorderAdaptersAndGatesTest(unittest.TestCase):
             maturation_window_days=14,
             exclude_existing_customers_sha256=exclusion,
         )
-        tok = issue_signoff_token(self.store, draft["mandate_id"])
-        return sign_mandate_cli_only(
-            self.store,
-            draft["mandate_id"],
-            signed_by="founder",
-            token_nonce=tok["nonce"],
-            confirmation_phrase=CONFIRMATION_PHRASE,
-        )
+        return approve_mandate(self.store, draft)
 
     def _seed_projection(self) -> dict:
         p = self.ws / "reasoning.json"
@@ -322,30 +316,19 @@ class CrossBorderAdaptersAndGatesTest(unittest.TestCase):
         b_tok = io.StringIO()
         with redirect_stdout(b_tok):
             self.assertEqual(0, cli_main(["--workspace", str(work), "mandate", "token", "--mandate-id", mid]))
-        nonce = json.loads(b_tok.getvalue())["nonce"]
+        tok_payload = json.loads(b_tok.getvalue())
+        self.assertNotIn("nonce", tok_payload)
+        self.assertEqual("PENDING_INDEPENDENT_APPROVAL", tok_payload["status"])
 
+        # Non-interactive self-sign without independent receipt must fail closed.
         b_sign = io.StringIO()
         with redirect_stdout(b_sign):
-            self.assertEqual(
-                0,
-                cli_main(
-                    [
-                        "--workspace",
-                        str(work),
-                        "mandate",
-                        "sign",
-                        "--mandate-id",
-                        mid,
-                        "--by",
-                        "roy",
-                        "--token",
-                        nonce,
-                        "--confirm",
-                        CONFIRMATION_PHRASE,
-                    ]
-                ),
+            rc_sign = cli_main(
+                ["--workspace", str(work), "mandate", "sign", "--mandate-id", mid,
+                 "--by", "roy", "--token", "self", "--confirm", CONFIRMATION_PHRASE]
             )
-        self.assertEqual("HUMAN_SIGNED", json.loads(b_sign.getvalue())["status"])
+        self.assertNotEqual(0, rc_sign)
+        self.assertFalse(json.loads(b_sign.getvalue())["ok"])
 
 
 if __name__ == "__main__":

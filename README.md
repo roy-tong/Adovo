@@ -6,7 +6,7 @@ Open-source AI paid acquisition, independent conversion verification, and contro
 
 *Scope: CN + global channel playbooks (110 source-linked strategies) for WeChat Official Accounts, Xiaohongshu, Douyin, WeChat Channels, Bilibili, Meta, Instagram, Google, YouTube, TikTok and X; 80-point AI Media Buyer Boss 5-Step Walkthrough (`adovo pilot` / `/pilot`), 2-minute operator cards for no-API channels, account memory & override ledger, automated 10-case QA exam (`100/100`, 0 veto violations), tracking & waste audit, live storefront URL/stockout probe, 4-layer creative intelligence (`adovo creative` rubric/review, 5-axis DNA anti-collapse, funnel diagnosis, DNA leaderboard, CN/global viral playbooks), WeChat T+1 datacube sync (`adovo pilot sync-datacube`), orthogonal pain-driven creative experiments, controlled `PAUSED`-first staging & circuit breaker, cross-channel POAS rebalancing, multi-market FX consolidation, Geo-Holdout incrementality, RBAC approvals, `ovo.proof/1` financial proof bundles, and local interactive browser console (`adovo serve` with `/`, `/workbench`, and `/pilot`). Engineering release `v2.1.0` (preview; L1/L2 verified; external live client L3 validation pending; not a delegated service).*
 
-[OVO Lab unified website](https://roy-tong.github.io/ovo/en.html) · [简体中文](README.zh-CN.md) · [OVO Lab shared contracts & governance](https://github.com/roy-tong/ovo-lab) · [Channel playbooks](docs/multichannel-paid-media-playbooks.md)
+[OVO Lab unified website](https://roy-tong.github.io/ovo/en.html) · [简体中文](README.zh-CN.md) · [OVO Lab shared contracts & governance](https://github.com/roy-tong/ovo-lab) · [Channel playbooks](skills/adovo/references/multichannel-paid-media-playbooks.md)
 
 **Follow the build:** [X @elliwoodtong](https://x.com/elliwoodtong) · [Join the OVO Lab Discord](https://discord.gg/UqrM8MCXb)
 
@@ -45,7 +45,7 @@ adovo strategy --input strategy.json
 
 The catalog ships **110 atomic strategies—10 per channel—with dated practitioner, community and official sources**. The portfolio strategy ranks compatible channels, caps budget fragmentation using your target acquisition cost, and allocates the exact daily budget in integer minor currency units. Every playbook covers account structure, creative, signal tracking, optimization and stop/scale rules. Experiment arms bind `strategy_ids` and retain source snapshots through offline execution and reconciliation. Meta / Google / TikTok retain their existing live API connectors; all channels support playbook-guided offline execution packs and three-tier outcome reconciliation.
 
-See the [operator guide with platform sources](docs/multichannel-paid-media-playbooks.md) for the methodology and a `strategy.json` example. Roadmap, tickets, and execution status: `docs/multichannel-product-roadmap-20261224.md`, `docs/multichannel-development-tickets-20261224.md`, and `docs/multichannel-development-execution-20261224.md`. Extended operations share `adovo/ops.py` via `adovo ops --op ...` and MCP `op` values.
+See the [operator guide with platform sources](skills/adovo/references/multichannel-paid-media-playbooks.md) for the methodology and a `strategy.json` example. Roadmap, tickets, and execution status: `docs/multichannel-product-roadmap-20261224.md`, `docs/multichannel-development-tickets-20261224.md`, and `docs/multichannel-development-execution-20261224.md`. Extended operations share `adovo/ops.py` via `adovo ops --op ...` and MCP `op` values.
 
 ## Run Tests
 

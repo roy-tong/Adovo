@@ -320,7 +320,7 @@ class AdovoConsoleApp:
         if path == "/api/creative/review":
             return validate_and_store_creative_review(self.store, **body)
         if path == "/api/creative/diversity":
-            return check_creative_dna_diversity(body.get("creatives") or [])
+            return check_creative_dna_diversity(body.get("creatives"))
         if path == "/api/creative/diagnose":
             return diagnose_creative_funnel(self.store, **body)
         raise KeyError("unknown API endpoint %s" % path)

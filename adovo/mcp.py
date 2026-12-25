@@ -41,7 +41,7 @@ from .pace.family_bridge import (
 )
 from .pace.fatigue_and_survey import evaluate_creative_fatigue_and_survey, export_vidovo_multi_aspect_brief
 from .pace.geo_lift import evaluate_geo_holdout_incrementality
-from .pace.mandate import CONFIRMATION_PHRASE, create_draft_mandate, sign_mandate_cli_only
+from .pace.mandate import CONFIRMATION_PHRASE, create_draft_mandate, sign_mandate_cli_only, submit_mandate_approval_request
 from .pace.matrix_sync import (
     evaluate_ovo_internal_margin_guard,
     export_folovo_lander_briefs,
@@ -64,6 +64,14 @@ from .pace.proof_exporter import export_family_proof_bundle
 from .pace.rbac_approval import record_role_approval
 from .pace.signal_audit import run_signal_audit
 from .store import PaceStore
+from .mcp_validation import (
+    McpInvalidParams,
+    active_op_name,
+    build_tool_schema,
+    validate_tool_arguments,
+)
+from .pace.creative_intelligence import CreativeDnaInputError
+from .pace.proof_exporter import ProofExportError
 
 DEFAULT_MCP_PROFILE = "task"
 
@@ -104,7 +112,7 @@ ALL_MCP_TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "adovo_draft_mandate",
-        "description": "Draft a capital & storefront Mandate and return the CLI sign-off command (MCP cannot self-sign).",
+        "description": "Draft a capital & storefront Mandate and submit a PENDING independent approval request (MCP cannot self-sign).",
         "inputSchema": {
             "type": "object",
             "required": [
@@ -199,6 +207,9 @@ ALL_MCP_TOOLS: List[Dict[str, Any]] = [
                 "workspace": {"type": "string"},
                 "plan_id": {"type": "string"},
                 "match_id": {"type": "string"},
+                "activate_claim_key": {"type": "string"},
+                "approval_id": {"type": "string"},
+                "adapter": {"type": "string"},
             },
         },
     },
@@ -258,12 +269,17 @@ ALL_MCP_TOOLS: List[Dict[str, Any]] = [
                 "workspace": {"type": "string"},
                 "projection_id": {"type": "string"},
                 "reasoning_path": {"type": "string"},
+                "plan_id": {"type": "string"},
                 "export_offline_plan_id": {"type": "string"},
                 "role_approval": {"type": "object"},
             },
         },
     },
 ]
+
+
+for _tool in ALL_MCP_TOOLS:
+    _tool["inputSchema"] = build_tool_schema(_tool)
 
 
 def active_profile(profile: Optional[str] = None) -> str:
@@ -279,9 +295,15 @@ def visible_tools(profile: Optional[str] = None) -> List[Dict[str, Any]]:
 
 
 def dispatch_tool_call(name: str, arguments: Dict[str, Any], *, profile: Optional[str] = None) -> Dict[str, Any]:
-    allowed_names = {t["name"] for t in visible_tools(profile)}
+    tools = visible_tools(profile)
+    allowed_names = {t["name"] for t in tools}
     if name not in allowed_names:
-        raise LookupError("tool %r is not exposed in profile %r" % (name, active_profile(profile)))
+        raise McpInvalidParams(
+            "tool %r is unknown or not exposed in profile %r" % (name, active_profile(profile)),
+            field="params.name", allowed=sorted(allowed_names),
+        )
+    schema = next(t["inputSchema"] for t in tools if t["name"] == name)
+    validate_tool_arguments(name, arguments, schema)
 
     store = PaceStore(arguments.get("workspace") or None)
 
@@ -319,7 +341,7 @@ def dispatch_tool_call(name: str, arguments: Dict[str, Any], *, profile: Optiona
         if pilot_op == "creative_review":
             return validate_and_store_creative_review(store, **payload)
         if pilot_op == "creative_diversity":
-            return check_creative_dna_diversity(payload.get("creatives") or [])
+            return check_creative_dna_diversity(payload["creatives"])
         if pilot_op == "creative_diagnose":
             return diagnose_creative_funnel(store, **payload)
         if pilot_op == "creative_leaderboard":
@@ -328,13 +350,18 @@ def dispatch_tool_call(name: str, arguments: Dict[str, Any], *, profile: Optiona
             if payload.get("platform"):
                 return get_creative_playbook(str(payload["platform"]))
             return list_creative_playbooks(str(payload.get("region") or ""))
-        raise ValueError("unsupported pilot_op %r" % pilot_op)
+        raise McpInvalidParams("unsupported pilot_op %r" % pilot_op, field="arguments.pilot_op")
     if name == "adovo_draft_mandate":
         if arguments.get("attempt_self_sign"):
             sign_mandate_cli_only(store, "forbidden", signed_by="mcp_agent", token_nonce="", confirmation_phrase=CONFIRMATION_PHRASE, via_mcp=True)
         clean_args = {k: v for k, v in arguments.items() if k not in ("workspace", "attempt_self_sign")}
         doc = create_draft_mandate(store, **clean_args)
-        return {"mandate": doc, "human_signoff_command": "adovo mandate token --mandate-id %s && adovo mandate sign --mandate-id %s --by \"$USER\" --token <NONCE> --confirm %s" % (doc["mandate_id"], doc["mandate_id"], CONFIRMATION_PHRASE)}
+        req = submit_mandate_approval_request(store, doc["mandate_id"], requested_by="mcp_draft_mandate")
+        return {
+            "mandate": doc,
+            "approval_request": req,
+            "human_approval_note": "An independent approver confirms at the external approval authority endpoint and returns a signed receipt to attach via `adovo mandate attach --receipt-file`. Self-signing is disabled.",
+        }
     if name == "adovo_audit_signals":
         if arguments.get("probe_url"):
             res = probe_storefront_url(str(arguments["probe_url"]), store=store)
@@ -366,11 +393,13 @@ def dispatch_tool_call(name: str, arguments: Dict[str, Any], *, profile: Optiona
         if op == "channel_catalog":
             return {"channels": list_playbooks(request.get("region"))}
         if op == "channel_playbook":
-            return get_channel_playbook(str(request.get("channel") or ""), objective=str(request.get("objective") or "sales"))
+            ch = str(request.get("channel") or arguments.get("channel") or "")
+            obj = str(request.get("objective") or arguments.get("objective") or "sales")
+            return get_channel_playbook(ch, objective=obj)
         if op == "portfolio_strategy":
             return build_portfolio_strategy(**request)
         if op != "experiment_plan":
-            raise ValueError("unsupported adovo_plan_experiment op %r" % op)
+            raise McpInvalidParams("unsupported adovo_plan_experiment op %r" % op, field="arguments.op")
         return compile_experiment_plan(
             store,
             projection_id=arguments["projection_id"],
@@ -393,7 +422,7 @@ def dispatch_tool_call(name: str, arguments: Dict[str, Any], *, profile: Optiona
             )
         return stage_experiment_paused(store, plan_id=arguments["plan_id"], match_id=arguments["match_id"], adapter=adapter)
     if name == "adovo_reconcile":
-        op = str(arguments.get("op") or "ledger")
+        op = active_op_name("adovo_reconcile", arguments)
         payload = arguments.get("payload") or {}
         if op in ALL_OPS:
             return _execute_extended_op(store, op, arguments, payload)
@@ -422,7 +451,7 @@ def dispatch_tool_call(name: str, arguments: Dict[str, Any], *, profile: Optiona
             as_of_date=arguments.get("as_of_date"),
         )
     if name == "adovo_export_family":
-        op = str(arguments.get("op") or "economics_and_feedback")
+        op = active_op_name("adovo_export_family", arguments)
         payload = arguments.get("payload") or {}
         if op in ALL_OPS:
             return _execute_extended_op(store, op, arguments, payload)
@@ -446,12 +475,14 @@ def dispatch_tool_call(name: str, arguments: Dict[str, Any], *, profile: Optiona
             res["alerts"] = [dispatch_guard_alert(store, resolution=r, platform=str(arguments["notify_platform"])) for r in res["resolutions"]]
         return res
     if name == "adovo_sync_upstream":
-        if arguments.get("role_approval"):
+        branch = active_op_name("adovo_sync_upstream", arguments)
+        if branch == "role_approval":
             return record_role_approval(store, **arguments["role_approval"])
-        if arguments.get("export_offline_plan_id"):
-            return export_offline_execution_pack(store, plan_id=arguments["export_offline_plan_id"])
+        if branch == "export_offline":
+            pid = arguments.get("export_offline_plan_id") or arguments.get("plan_id")
+            return export_offline_execution_pack(store, plan_id=str(pid))
         return sync_upstream_invalidation(store, arguments["projection_id"], arguments["reasoning_path"])
-    raise LookupError("unknown tool %r" % name)
+    raise McpInvalidParams("unknown tool %r" % name, field="params.name")
 
 
 def _execute_extended_op(store: PaceStore, op: str, arguments: Dict[str, Any], request: Dict[str, Any]) -> Dict[str, Any]:
@@ -464,7 +495,16 @@ def _execute_extended_op(store: PaceStore, op: str, arguments: Dict[str, Any], r
     return execute_operation(store, op, payload)
 
 
+def _tool_error_result(payload: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, sort_keys=True)}],
+        "isError": True,
+    }
+
+
 def handle_jsonrpc_message(req: Dict[str, Any], *, profile: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    if not isinstance(req, dict):
+        return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request: expected JSON-RPC object"}}
     method = req.get("method")
     msg_id = req.get("id")
     if method == "notifications/initialized":
@@ -479,12 +519,24 @@ def handle_jsonrpc_message(req: Dict[str, Any], *, profile: Optional[str] = None
                 "serverInfo": dict(name="adovo-mcp", version=__version__),
             },
         }
+    if method == "ping":
+        return {"jsonrpc": "2.0", "id": msg_id, "result": {}}
     if method == "tools/list":
         return {"jsonrpc": "2.0", "id": msg_id, "result": {"tools": visible_tools(profile)}}
     if method == "tools/call":
-        params = req.get("params") or {}
-        tool_name = str(params.get("name") or "")
-        tool_args = params.get("arguments") or {}
+        params = req.get("params")
+        if not isinstance(params, dict) or not isinstance(params.get("name"), str) or not params.get("name"):
+            return {
+                "jsonrpc": "2.0", "id": msg_id,
+                "error": McpInvalidParams("tools/call params.name must be a non-empty string", field="params.name").error_object(),
+            }
+        tool_name = params["name"]
+        tool_args = params.get("arguments") if params.get("arguments") is not None else {}
+        if not isinstance(tool_args, dict):
+            return {
+                "jsonrpc": "2.0", "id": msg_id,
+                "error": McpInvalidParams("tool arguments must be a JSON object", field="params.arguments", expected="object").error_object(),
+            }
         try:
             payload = dispatch_tool_call(tool_name, tool_args, profile=profile)
             return {
@@ -492,10 +544,44 @@ def handle_jsonrpc_message(req: Dict[str, Any], *, profile: Optional[str] = None
                 "id": msg_id,
                 "result": {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, sort_keys=True)}], "isError": False},
             }
-        except LookupError as exc:
-            return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": -32601, "message": str(exc)}}
+        except McpInvalidParams as exc:
+            return {"jsonrpc": "2.0", "id": msg_id, "error": exc.error_object()}
+        except CreativeDnaInputError as exc:
+            data = {k: v for k, v in exc.report.items() if k in ("input_count", "valid_count", "rejected", "rejected_indices")}
+            err = McpInvalidParams("creative DNA input error: " + str(exc.report.get("message") or exc), field="arguments.creatives", details=data)
+            return {"jsonrpc": "2.0", "id": msg_id, "error": err.error_object()}
+        except ProofExportError as exc:
+            return {"jsonrpc": "2.0", "id": msg_id, "result": _tool_error_result(exc.to_dict())}
+        except PermissionError as exc:
+            return {"jsonrpc": "2.0", "id": msg_id, "result": _tool_error_result({
+                "ok": False, "kind": "business_rejected", "code": "AUTHORIZATION_OR_GATE_REFUSED",
+                "error_type": "PermissionError", "message": str(exc),
+                "next_step": "Check independent Mandate approval, scope, budget, revocation and RBAC approval.",
+            })}
+        except FileNotFoundError as exc:
+            return {"jsonrpc": "2.0", "id": msg_id, "result": _tool_error_result({
+                "ok": False, "kind": "business_rejected", "code": "FILE_OR_ARTIFACT_NOT_FOUND",
+                "message": "referenced file or artifact not found: %s" % (exc.filename or str(exc)),
+            })}
+        except KeyError as exc:
+            key = str(exc.args[0]) if exc.args else ""
+            return {"jsonrpc": "2.0", "id": msg_id, "result": _tool_error_result({
+                "ok": False, "kind": "business_rejected", "code": "UNKNOWN_REFERENCE",
+                "field": key, "message": "referenced artifact or field %r is missing in workspace" % key,
+            })}
+        except (ValueError, TypeError) as exc:
+            import re
+
+            msg = str(exc) or type(exc).__name__
+            m = re.match(r"^([a-z][a-z0-9_]*)\s+(?:is|must|cannot|missing|has)\b", msg)
+            field = ("arguments." + m.group(1)) if m else "arguments"
+            err = McpInvalidParams(msg, field=field)
+            return {"jsonrpc": "2.0", "id": msg_id, "error": err.error_object()}
         except Exception as exc:
-            return {"jsonrpc": "2.0", "id": msg_id, "result": {"content": [{"type": "text", "text": json.dumps({"error": str(exc)}, ensure_ascii=False)}], "isError": True}}
+            return {"jsonrpc": "2.0", "id": msg_id, "result": _tool_error_result({
+                "ok": False, "kind": "internal_error", "code": "INTERNAL_TOOL_ERROR",
+                "message": "internal tool failure (%s)" % type(exc).__name__,
+            })}
     return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": -32601, "message": "Method not found: %r" % method}}
 
 

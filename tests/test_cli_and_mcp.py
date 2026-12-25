@@ -37,7 +37,7 @@ class CliAndMcpSurfaceTest(unittest.TestCase):
         assert resp_list is not None
         self.assertEqual(10, len(resp_list["result"]["tools"]))
 
-        # Hidden debug/full tool called under task profile returns JSON-RPC -32601
+        # Hidden debug/full tool or unknown tool name is an invalid tools/call param (-32602, never -32601)
         resp_hidden = handle_jsonrpc_message(
             {
                 "jsonrpc": "2.0",
@@ -48,7 +48,7 @@ class CliAndMcpSurfaceTest(unittest.TestCase):
             profile="task",
         )
         assert resp_hidden is not None
-        self.assertEqual(-32601, resp_hidden["error"]["code"])
+        self.assertEqual(-32602, resp_hidden["error"]["code"])
 
     def test_mcp_draft_mandate_works_but_self_sign_is_blocked(self) -> None:
         base_args = {

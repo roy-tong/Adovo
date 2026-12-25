@@ -13,7 +13,7 @@ from ..schemas import (
 )
 from ..store import PaceStore
 from .channel_catalog import normalize_channel
-from .mandate import require_active_signed_mandate
+from .mandate import authorize_mutation_mandate, load_mandate_for_planning, require_active_signed_mandate
 from .rbac_approval import require_role_approval
 
 
@@ -24,7 +24,7 @@ def compute_cross_channel_rebalance(
     mandate_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Shift daily budget from low-POAS channels to high-POAS channels within Mandate cap & learning-phase step limit."""
-    mandate = require_active_signed_mandate(store, mandate_id)
+    mandate = load_mandate_for_planning(store, mandate_id)
     curr = assert_same_currency(
         [mandate["currency"]] + [str(c.get("currency") or mandate["currency"]) for c in channel_performance],
         "cross_channel_rebalance",
@@ -153,8 +153,14 @@ def apply_approved_rebalance(
     channel_adapters: Optional[Mapping[str, Any]] = None,
     channel_remote_ids: Optional[Mapping[str, str]] = None,
 ) -> Dict[str, Any]:
-    """Execute a pending cross-channel rebalance plan only after verifying an RBAC `approve_rebalance` approval."""
+    """Execute a rebalance plan only with verified independent Mandate and RBAC approval."""
     doc = store.load_artifact("exports", rebalance_id)
+    adapters = channel_adapters or {}
+    any_live_adapter = any(getattr(a, "execution_mode", "simulation") == "live_api" for a in adapters.values())
+    authorize_mutation_mandate(
+        store, adapter=next(iter(adapters.values()), None), live_api=any_live_adapter,
+        mandate_id=doc.get("mandate_id"), action="apply_rebalance", consume_use=False,
+    )
     if doc.get("status") != "PENDING_HUMAN_APPROVAL":
         raise PermissionError("rebalance %s is in status %r, cannot re-apply" % (rebalance_id, doc.get("status")))
     if int(doc["proposed_total_daily_minor"]) > int(doc["daily_account_cap_minor"]):
@@ -166,7 +172,6 @@ def apply_approved_rebalance(
         expected_action="approve_rebalance",
         expected_target_ids=(rebalance_id,),
     )
-    adapters = channel_adapters or {}
     remotes = channel_remote_ids or {}
     applied_changes: List[Dict[str, Any]] = []
     for prop in doc.get("proposals") or []:
@@ -176,7 +181,24 @@ def apply_approved_rebalance(
             applied_changes.append({"channel": ch, "status": "UNCHANGED", "daily_budget_minor": target_budget})
             continue
         if ch in adapters and ch in remotes:
-            rb = adapters[ch].update_budget(remotes[ch], target_budget)
+            authorize_mutation_mandate(
+                store,
+                adapter=adapters[ch],
+                mandate_id=doc.get("mandate_id"),
+                action="adjust_budget",
+                channel=ch,
+                amount_minor=target_budget,
+                consume_use=False,
+            )
+            try:
+                rb = adapters[ch].update_budget(remotes[ch], target_budget)
+            except Exception as exc:
+                applied_changes.append({
+                    "channel": ch, "remote_id": remotes[ch], "status": "WRITE_OUTCOME_UNKNOWN",
+                    "daily_budget_minor": target_budget, "error": str(exc),
+                    "next_step": "Reconcile remote budget readback before any manual retry; never blind-retry writes.",
+                })
+                continue
             applied_changes.append(
                 {"channel": ch, "remote_id": remotes[ch], "status": "APPLIED_REMOTE", "daily_budget_minor": target_budget, "readback": rb}
             )
@@ -185,7 +207,8 @@ def apply_approved_rebalance(
                 {"channel": ch, "status": "APPROVED_FOR_MANUAL_EXECUTION", "daily_budget_minor": target_budget}
             )
 
-    doc["status"] = "APPLIED"
+    unknown_writes = [c for c in applied_changes if c.get("status") == "WRITE_OUTCOME_UNKNOWN"]
+    doc["status"] = "NEEDS_RECONCILIATION" if unknown_writes else "APPLIED"
     doc["approval_id"] = approval["approval_id"]
     doc["approved_by"] = approval["actor"]
     doc["applied_changes"] = applied_changes

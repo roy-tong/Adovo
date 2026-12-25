@@ -1,8 +1,13 @@
-"""Mandate primitive (adovo.mandate/1): human-signed capital & storefront constitution."""
+"""Mandate primitive (adovo.mandate/1): independent authority approved capital constitution.
+
+CLI / MCP / Web / SDK surfaces can draft Mandates and submit PENDING approval
+requests only. A Mandate becomes usable for writes exclusively via a cryptographically
+verifiable receipt issued by an independent approval authority and enrolled in the
+external trust store. Local status strings or legacy local signatures never grant
+write authority. Environment variables never relax verification.
+"""
 from __future__ import annotations
 
-import hmac
-import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Mapping, Optional, Sequence
 
@@ -18,9 +23,23 @@ from ..schemas import (
     utc_now_iso,
 )
 from ..store import PaceStore
+from .approval_authority import (
+    MANDATE_PURPOSE,
+    SCHEMA_APPROVAL_REQUEST,
+    ApprovalAuthority,
+    load_trust_store,
+    resolve_trusted_authority,
+    verify_receipt_signature,
+)
 from .channel_catalog import normalize_channel
 
-CONFIRMATION_PHRASE = "APPROVE_ADOVO_MANDATE"
+CONFIRMATION_PHRASE = "APPROVE_ADOVO_MANDATE"  # legacy phrase constant kept for interface introspection only
+
+
+def mandate_content_sha256(mandate: Mapping[str, Any]) -> str:
+    unsigned = {k: v for k, v in mandate.items() if k not in ("signature", "approval", "content_sha256")}
+    unsigned["status"] = "PENDING_HUMAN_SIGNOFF"
+    return canonical_sha256(unsigned)
 
 
 def create_draft_mandate(
@@ -101,27 +120,175 @@ def create_draft_mandate(
         "banned_claims": sorted({c.strip() for c in (banned_claims or []) if c and c.strip()}),
         "created_at": utc_now_iso(),
         "signature": None,
+        "approval": None,
     }
-    doc["content_sha256"] = canonical_sha256({k: v for k, v in doc.items() if k != "signature"})
+    doc["content_sha256"] = mandate_content_sha256(doc)
     store.save_artifact("mandates", mandate_id, doc)
     store.append_event("mandate.drafted", {"mandate_id": mandate_id, "content_sha256": doc["content_sha256"]})
     return doc
 
 
-def issue_signoff_token(store: PaceStore, mandate_id: str, *, ttl_seconds: int = 900) -> Dict[str, Any]:
-    """Issue a short-lived CLI confirmation token bound to exact mandate content hash."""
+def submit_mandate_approval_request(
+    store: PaceStore,
+    mandate_id: str,
+    *,
+    authority_home: Optional[str] = None,
+    task_id: str = "",
+    scope: Optional[Sequence[str]] = None,
+    plan_sha256: str = "",
+    max_daily_budget_minor: Optional[int] = None,
+    requested_by: str = "submitter",
+    ttl_seconds: int = 900,
+) -> Dict[str, Any]:
+    """Submit a Mandate for independent approval (all agent surfaces share this)."""
+    import os
+
     mandate = store.load_artifact("mandates", mandate_id)
-    expires = (datetime.now(timezone.utc) + timedelta(seconds=ttl_seconds)).replace(microsecond=0)
-    nonce = secrets.token_hex(16)
-    token_doc = {
+    effective_task = (task_id or "").strip() or ("mandate:%s" % mandate_id)
+    auth_home = (authority_home or os.environ.get("ADOVO_APPROVAL_AUTHORITY_HOME") or "").strip()
+    if auth_home:
+        auth = ApprovalAuthority(auth_home, create=False)
+        result = auth.submit_request(
+            mandate,
+            task_id=effective_task,
+            purpose=MANDATE_PURPOSE,
+            scope=scope,
+            plan_sha256=plan_sha256,
+            max_daily_budget_minor=max_daily_budget_minor,
+            requested_by=requested_by,
+            ttl_seconds=ttl_seconds,
+        )
+    else:
+        now = datetime.now(timezone.utc)
+        expires = (now + timedelta(seconds=max(1, int(ttl_seconds)))).replace(microsecond=0)
+        result = {
+            "schema": SCHEMA_APPROVAL_REQUEST,
+            "request_id": make_id("req"),
+            "status": "PENDING",
+            "authority_id": None,
+            "mandate_id": mandate_id,
+            "content_sha256": mandate["content_sha256"],
+            "task_id": effective_task,
+            "expires_at": expires.isoformat().replace("+00:00", "Z"),
+            "note": "No external approval authority configured for submission; local pending ticket only, not a signing token.",
+        }
+    store.save_artifact("mandates", "%s_request" % mandate_id, dict(result, mandate_id=mandate_id))
+    store.append_event(
+        "mandate.approval_requested",
+        {"mandate_id": mandate_id, "request_id": result["request_id"], "authority_id": result.get("authority_id")},
+    )
+    return result
+
+
+def issue_signoff_token(
+    store: PaceStore,
+    mandate_id: str,
+    *,
+    ttl_seconds: int = 900,
+    authority_home: Optional[str] = None,
+    task_id: str = "",
+) -> Dict[str, Any]:
+    """Compatibility name for the legacy token command: submits a request, NEVER issues a nonce."""
+    result = submit_mandate_approval_request(
+        store, mandate_id, authority_home=authority_home, task_id=task_id, ttl_seconds=ttl_seconds,
+    )
+    return {
         "schema": SCHEMA_MANDATE_TOKEN,
         "mandate_id": mandate_id,
-        "content_sha256": mandate["content_sha256"],
-        "nonce": nonce,
-        "expires_at": expires.isoformat().replace("+00:00", "Z"),
+        "content_sha256": result["content_sha256"],
+        "request_id": result["request_id"],
+        "status": "PENDING_INDEPENDENT_APPROVAL",
+        "expires_at": result["expires_at"],
+        "next_step": "Independent approver confirms at the approval authority; self-sign and unattended token signing are disabled.",
     }
-    store.save_artifact("mandates", "%s_token" % mandate_id, token_doc)
-    return token_doc
+
+
+def simulation_trust_store_file(store_root: Any) -> "Path":
+    from pathlib import Path
+
+    return Path(store_root) / "simulation-trust-store.json"
+
+
+def _simulation_trust_path_for(store_root: Any, receipt: Mapping[str, Any]) -> Optional[str]:
+    """Simulation trust store applies ONLY to non-production realm receipts on simulation paths."""
+    if str(receipt.get("realm") or "") == "production":
+        return None
+    candidate = simulation_trust_store_file(store_root)
+    return str(candidate) if candidate.is_file() else None
+
+
+def _trusted_authority_client(
+    receipt: Mapping[str, Any],
+    *,
+    trust_store: Optional[str] = None,
+    store_root: Any = None,
+    allow_simulation_trust: bool = False,
+) -> ApprovalAuthority:
+    authority_id = str(receipt.get("authority_id") or "")
+    pub_hex = str(receipt.get("authority_public_key") or "")
+    if not verify_receipt_signature(receipt, expected_public_key_hex=pub_hex or None):
+        raise PermissionError("approval receipt signature invalid")
+    ts = trust_store
+    if ts is None and allow_simulation_trust and store_root is not None:
+        ts = _simulation_trust_path_for(store_root, receipt)
+    entry = resolve_trusted_authority(authority_id, pub_hex, trust_store=ts)
+    client = ApprovalAuthority(str(entry["home"]), create=False)
+    if client.public_key_hex != entry["public_key_hex"]:
+        raise PermissionError("authority key changed on disk; re-enrollment required")
+    return client
+
+
+def attach_independent_approval(
+    store: PaceStore,
+    mandate_id: str,
+    *,
+    receipt: Mapping[str, Any],
+    trust_store: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Bind a verified independent authority receipt to a Mandate via atomic consumption."""
+    mandate = store.load_artifact("mandates", mandate_id)
+    if mandate.get("status") == "HUMAN_SIGNED" and mandate.get("approval"):
+        existing_rid = (mandate["approval"] or {}).get("receipt_id")
+        if existing_rid == receipt.get("receipt_id"):
+            require_active_signed_mandate(store, mandate_id, trust_store=trust_store)
+            return store.load_artifact("mandates", mandate_id)
+
+    client = _trusted_authority_client(receipt, trust_store=trust_store, store_root=store.root, allow_simulation_trust=True)
+    consumption = client.consume_for_signing(receipt, mandate_doc=mandate)
+
+    updated = dict(mandate)
+    updated["status"] = "HUMAN_SIGNED"
+    updated["signature"] = {
+        "signed_by": receipt["approver_id"],
+        "signed_at": utc_now_iso(),
+        "bound_content_sha256": updated["content_sha256"],
+        "role": receipt["role"],
+        "method": "independent_approval_authority",
+    }
+    updated["approval"] = {
+        "receipt_id": receipt["receipt_id"],
+        "authority_id": receipt["authority_id"],
+        "request_id": receipt["request_id"],
+        "task_id": receipt.get("task_id"),
+        "realm": receipt.get("realm"),
+        "expires_at": receipt.get("expires_at"),
+        "consumed_at": consumption["consumed_at"],
+        "receipt": dict(receipt),
+    }
+    store.save_artifact("mandates", mandate_id, updated)
+    store.update_state(active_mandate_id=mandate_id, lifecycle="audited")
+    store.append_event(
+        "mandate.signed",
+        {
+            "mandate_id": mandate_id,
+            "signed_by": receipt["approver_id"],
+            "authority_id": receipt["authority_id"],
+            "receipt_id": receipt["receipt_id"],
+            "content_sha256": updated["content_sha256"],
+        },
+        actor=receipt["approver_id"],
+    )
+    return updated
 
 
 def sign_mandate_cli_only(
@@ -129,55 +296,141 @@ def sign_mandate_cli_only(
     mandate_id: str,
     *,
     signed_by: str,
-    token_nonce: str,
-    confirmation_phrase: str,
+    token_nonce: str = "",
+    confirmation_phrase: str = "",
     via_mcp: bool = False,
+    approval_receipt: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Sign a Mandate. Fails closed if called from MCP or without matching token."""
+    """Legacy local token self-sign is permanently disabled; only authority receipts attach."""
     if via_mcp:
-        raise PermissionError("MCP agents are forbidden from signing a capital Mandate; run `adovo mandate sign` via CLI")
-    if not signed_by or not signed_by.strip():
-        raise ValueError("named human signer (--by) is required")
-    if confirmation_phrase != CONFIRMATION_PHRASE:
-        raise PermissionError("invalid confirmation phrase (expected %s)" % CONFIRMATION_PHRASE)
+        raise PermissionError("MCP agents are forbidden from signing a capital Mandate; submit a request for independent approval")
+    if approval_receipt is not None:
+        return attach_independent_approval(store, mandate_id, receipt=approval_receipt)
+    raise PermissionError(
+        "Unattended/local Mandate self-signing is disabled (TTY and confirmation phrase are not proof of human authority). "
+        "Submit a pending request via `adovo mandate token` / `adovo mandate request` and attach a receipt issued by an "
+        "independent approval authority enrolled in the trust store."
+    )
 
-    mandate = store.load_artifact("mandates", mandate_id)
-    token_doc = store.load_artifact("mandates", "%s_token" % mandate_id)
-    if not hmac.compare_digest(str(token_doc.get("nonce") or ""), str(token_nonce or "")):
-        raise PermissionError("mandate signoff token mismatch")
-    if token_doc.get("content_sha256") != mandate.get("content_sha256"):
-        raise PermissionError("mandate content changed after token issuance; reissue token")
 
-    exp_str = str(token_doc["expires_at"]).replace("Z", "+00:00")
-    if datetime.now(timezone.utc) > datetime.fromisoformat(exp_str):
-        raise PermissionError("mandate signoff token expired")
+def load_mandate_for_planning(store: PaceStore, mandate_id: Optional[str] = None) -> Dict[str, Any]:
+    """Read-only/planning use: returns an untampered Mandate without requiring spend approval."""
+    state = store.read_state()
+    target_id = mandate_id or state.get("active_mandate_id")
+    if not target_id:
+        raise PermissionError("no active Mandate; draft a Mandate first (`adovo mandate draft`)")
+    mandate = store.load_artifact("mandates", str(target_id))
+    if mandate.get("content_sha256") != mandate_content_sha256(mandate):
+        raise PermissionError("Mandate %s failed tamper integrity check" % target_id)
+    return mandate
 
-    mandate["status"] = "HUMAN_SIGNED"
-    mandate["signature"] = {
-        "signed_by": signed_by.strip(),
-        "signed_at": utc_now_iso(),
-        "bound_content_sha256": mandate["content_sha256"],
-    }
-    store.save_artifact("mandates", mandate_id, mandate)
-    store.update_state(active_mandate_id=mandate_id, lifecycle="audited")
-    store.append_event(
-        "mandate.signed",
-        {"mandate_id": mandate_id, "signed_by": signed_by.strip(), "content_sha256": mandate["content_sha256"]},
-        actor=signed_by.strip(),
+
+def require_active_signed_mandate(
+    store: PaceStore,
+    mandate_id: Optional[str] = None,
+    *,
+    action: Optional[str] = None,
+    task_id: Optional[str] = None,
+    plan_sha256: Optional[str] = None,
+    channel: Optional[str] = None,
+    account_id: Optional[str] = None,
+    amount_minor: Optional[int] = None,
+    idempotency_key: Optional[str] = None,
+    consume_use: bool = False,
+    trust_store: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Production verifier: independent receipt + registry state re-checked on every call."""
+    mandate = load_mandate_for_planning(store, mandate_id)
+    if mandate.get("status") != "HUMAN_SIGNED":
+        raise PermissionError("Mandate %s is not HUMAN_SIGNED via an independent approval authority" % mandate["mandate_id"])
+    approval = mandate.get("approval") or {}
+    receipt = approval.get("receipt")
+    if not isinstance(receipt, Mapping) or not approval.get("receipt_id"):
+        raise PermissionError(
+            "Mandate %s lacks an independent approval receipt (legacy local signatures are suspended for new writes)"
+            % mandate["mandate_id"]
+        )
+    if approval.get("receipt_id") != receipt.get("receipt_id"):
+        raise PermissionError("Mandate approval record receipt_id mismatch")
+    client = _trusted_authority_client(receipt, trust_store=trust_store)
+    bound_task = task_id if task_id is not None else approval.get("task_id")
+    client.verify_and_authorize_use(
+        receipt,
+        mandate,
+        action=action,
+        task_id=bound_task,
+        plan_sha256=plan_sha256,
+        channel=channel,
+        account_id=account_id,
+        amount_minor=amount_minor,
+        currency=mandate.get("currency"),
+        idempotency_key=idempotency_key,
+        allow_test_realm=False,
+        consume_use=consume_use,
     )
     return mandate
 
 
-def require_active_signed_mandate(store: PaceStore, mandate_id: Optional[str] = None) -> Dict[str, Any]:
-    state = store.read_state()
-    target_id = mandate_id or state.get("active_mandate_id")
-    if not target_id:
-        raise PermissionError("no active Mandate; create and human-sign a Mandate first")
-    mandate = store.load_artifact("mandates", str(target_id))
-    if mandate.get("status") != "HUMAN_SIGNED" or not mandate.get("signature"):
-        raise PermissionError("Mandate %s is not HUMAN_SIGNED" % target_id)
-    unsigned = {k: v for k, v in mandate.items() if k not in ("signature", "content_sha256")}
-    unsigned["status"] = "PENDING_HUMAN_SIGNOFF"
-    if canonical_sha256(unsigned) != mandate.get("content_sha256"):
-        raise PermissionError("Mandate %s failed tamper integrity check" % target_id)
+def authorize_mutation_mandate(
+    store: PaceStore,
+    *,
+    adapter: Any = None,
+    live_api: Optional[bool] = None,
+    mandate_id: Optional[str] = None,
+    action: str,
+    task_id: Optional[str] = None,
+    plan_sha256: Optional[str] = None,
+    channel: Optional[str] = None,
+    account_id: Optional[str] = None,
+    amount_minor: Optional[int] = None,
+    idempotency_key: Optional[str] = None,
+    consume_use: bool = False,
+) -> Dict[str, Any]:
+    """Authorize a write: live API adapters require production receipts; simulation may use test-realm receipts."""
+    is_live = (getattr(adapter, "execution_mode", "simulation") == "live_api") if live_api is None else bool(live_api)
+    if is_live:
+        return require_active_signed_mandate(
+            store, mandate_id, action=action, task_id=task_id, plan_sha256=plan_sha256,
+            channel=channel, account_id=account_id, amount_minor=amount_minor,
+            idempotency_key=idempotency_key, consume_use=consume_use,
+        )
+    mandate = load_mandate_for_planning(store, mandate_id)
+    approval = mandate.get("approval") or {}
+    receipt = approval.get("receipt")
+    if not isinstance(receipt, Mapping) or not approval.get("receipt_id"):
+        raise PermissionError("simulation write requires an independent approval receipt; submit a Mandate approval request first")
+    client = _trusted_authority_client(receipt, store_root=store.root, allow_simulation_trust=True)
+    client.verify_and_authorize_use(
+        receipt,
+        mandate,
+        action=action,
+        task_id=task_id,
+        plan_sha256=plan_sha256,
+        channel=channel,
+        account_id=account_id,
+        amount_minor=amount_minor,
+        currency=mandate.get("currency"),
+        idempotency_key=idempotency_key,
+        allow_test_realm=True,
+        consume_use=consume_use,
+    )
     return mandate
+
+
+def mandate_has_verified_receipt(store: PaceStore, mandate: Mapping[str, Any]) -> bool:
+    """Read-only verification for reporting/proof: receipt signature and trust anchor check."""
+    approval = mandate.get("approval") or {}
+    receipt = approval.get("receipt")
+    if not isinstance(receipt, Mapping):
+        return False
+    try:
+        client = _trusted_authority_client(receipt, store_root=store.root, allow_simulation_trust=True)
+        client._static_verify(receipt, mandate, allow_test_realm=True)
+        return True
+    except (PermissionError, KeyError, ValueError, OSError):
+        return False
+
+
+def load_trust_store_summary() -> Dict[str, Any]:
+    doc = load_trust_store()
+    return {"authority_count": len(doc.get("authorities") or {}), "authorities": sorted(doc.get("authorities") or {})}

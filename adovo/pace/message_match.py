@@ -10,7 +10,7 @@ from ..schemas import SCHEMA_MESSAGE_MATCH, make_id, utc_now_iso
 from ..store import PaceStore
 from ..verdicts import aggregate_from_items
 from .experiment_ir import bilingual_shingle_set
-from .mandate import require_active_signed_mandate
+from .mandate import load_mandate_for_planning
 
 # High-risk ad platform policy triggers (Meta Personal Attributes / guaranteed cures / deceptive scarcity)
 POLICY_VIOLATION_PATTERNS = (
@@ -84,7 +84,7 @@ def check_experiment_message_match(
     mandate_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Deterministically verify ad arms against independent storefront PDP/Lander snapshots."""
-    mandate = require_active_signed_mandate(store, mandate_id)
+    mandate = load_mandate_for_planning(store, mandate_id)
     plan = store.load_artifact("plans", plan_id)
     projection = store.load_artifact("projections", plan["projection_id"])
     angle_by_pain = {a["pain_node_id"]: a for a in projection["angles"]}
