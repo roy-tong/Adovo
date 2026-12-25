@@ -5,7 +5,7 @@
 
 面向国内外品牌与独立站团队的开源 AI 付费增长与转化核验引擎——**[OVO Lab](https://roy-tong.github.io/ovo/)** 结果导向增长矩阵（不卖软件工具，直接交付增长结果）的核心买量引擎。
 
-*边界：覆盖公众号、小红书、抖音、视频号、B 站、Meta、Instagram、Google、YouTube、TikTok、X 共 11 个渠道、110 条带来源原子策略，以及 v2.0「80 分 AI 专业投手」老板 5 步通关流程（`adovo pilot` / `/pilot`）、无 API 渠道 2 分钟傻瓜操作卡 + CSV 净归因、账号长期记忆与老板纠偏账本、自动化 10 题盲测体检（`100/100`、0 红线违规）、追踪断链与水分审计、实时独立站在线探针、四层创意智能（`adovo creative` 评审量规、五轴创意 DNA 防同质化、漏斗诊断、DNA 胜率榜与国内外爆款图文方法论）、公众号 T+1 数据立方同步（`adovo pilot sync-datacube`）、反折叠创意实验矩阵、商品页库存与承诺对齐门禁、受控 `PAUSED` 草稿推送网关、跨渠道预算调仓、多国多币种汇总、地域增量实验（Geo-Holdout）、多角色审批、财务级 `ovo.proof/1` 核验包与本地浏览器交互体验台（`adovo serve`：`/`、`/workbench`、`/pilot`）。当前工程版本 `v2.1.0`（preview；L1/L2 验证通过；真实外部客户账期 L3 商业验收尚未通过，不宣称可委托）。*
+*边界：覆盖公众号、小红书、抖音、视频号、B 站、Meta、Instagram、Google、YouTube、TikTok、X 共 11 个渠道、110 条带来源原子策略，以及 v2.0「80 分 AI 专业投手」老板 5 步通关流程（`adovo pilot` / `/pilot`）、无 API 渠道 2 分钟傻瓜操作卡 + CSV 净归因、账号长期记忆与老板纠偏账本、自动化 10 题盲测体检（`100/100`、0 红线违规）、追踪断链与水分审计、实时独立站在线探针、四层创意智能（`adovo creative` 评审量规、五轴创意 DNA 防同质化、漏斗诊断、DNA 胜率榜与国内外爆款图文方法论）、公众号 T+1 数据立方同步（`adovo pilot sync-datacube`）、反折叠创意实验矩阵、商品页库存与承诺对齐门禁、受控 `PAUSED` 草稿推送网关、跨渠道预算调仓、多国多币种汇总、地域增量实验（Geo-Holdout）、多角色审批、财务级 `ovo.proof/1` 核验包与本地浏览器交互体验台（`adovo serve`：`/`、`/workbench`、`/pilot`）。当前工程版本 `v2.1.1`（preview；L1/L2 验证通过；真实外部客户账期 L3 商业验收尚未通过，不宣称可委托）。*
 
 [OVO Lab 统一官网](https://roy-tong.github.io/ovo/) · [English](README.md) · [OVO Lab 共享契约](https://github.com/roy-tong/ovo-lab) · [平台投流手册](skills/adovo/references/multichannel-paid-media-playbooks.md)
 
