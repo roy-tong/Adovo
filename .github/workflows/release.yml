@@ -30,7 +30,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Verify version and tests
         run: |
-          TAG="${GITHUB_REF_NAME}"
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
           test "$TAG" = "v$(cat VERSION)"
           cargo test --manifest-path kernel-rs/Cargo.toml
           python3 -m pip install -e .
@@ -51,9 +51,9 @@ jobs:
       matrix:
         include:
           - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, label: linux-x86_64 }
-          - { os: macos-15-intel, target: x86_64-apple-darwin, label: macos-x86_64 }
-          - { os: macos-latest, target: aarch64-apple-darwin, label: macos-arm64 }
-          - { os: windows-latest, target: x86_64-pc-windows-msvc, label: windows-x86_64 }
+          - { os: macos-15-intel, target: x86_64-apple-darwin, label: macos-x86_64, platform: macosx_10_13_x86_64 }
+          - { os: macos-latest, target: aarch64-apple-darwin, label: macos-arm64, platform: macosx_11_0_arm64 }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, label: windows-x86_64, platform: win_amd64 }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -68,7 +68,9 @@ jobs:
       - name: Build platform wheel and standalone kernel archive
         run: |
           python -m pip install build
-          python -m build --wheel --outdir dist .
+          ADOVO_WHEEL_PLATFORM="${{ matrix.platform }}" python -m build --wheel --outdir dist .
+          python -c "import glob,subprocess,sys; subprocess.check_call([sys.executable,'-m','pip','install',glob.glob('dist/adovo-*.whl')[0]])"
+          python -c "from adovo.pace.marginal_rebalance import review_rebalance_ir; assert review_rebalance_ir({})['verdict']=='FAIL'"
           VERSION=$(cat VERSION)
           NAME="adovo-kernel"; if [ "${{ matrix.os }}" = "windows-latest" ]; then NAME="adovo-kernel.exe"; fi
           tar -czf "dist/adovo-kernel-$VERSION-${{ matrix.label }}.tar.gz" -C kernel-rs/target/release "$NAME"
