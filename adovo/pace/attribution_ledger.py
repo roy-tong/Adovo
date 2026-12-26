@@ -13,6 +13,7 @@ from ..schemas import (
 )
 from ..store import PaceStore
 from .mandate import load_mandate_for_planning
+from .order_identity import merge_business_records
 
 
 def _parse_arm_from_utm(utm_content: str) -> tuple[str, str]:
@@ -84,6 +85,9 @@ def reconcile_three_tier_ledger(
                     "settled_orders": 0,
                     "verified_new_customers": 0,
                     "repeat_orders": 0,
+                    "unclassified_customer_orders": 0,
+                    "maturing_new_customer_orders": 0,
+                    "mature_verified_net_cash_minor": 0,
                     "refund_and_chargeback_minor": 0,
                     "verified_net_cash_minor": 0,
                     "verified_new_customer_net_cash_minor": 0,
@@ -124,44 +128,101 @@ def reconcile_three_tier_ledger(
         b["initiated_checkout"] += int(sess.get("initiated_checkout") or 0)
         b["post_purchase_survey_mentions"] += int(sess.get("survey_mentions") or 0)
 
-    # Tier 3: Net settled storefront orders (deducting refunds, chargebacks, COGS, shipping, gateway fees)
-    total_store_net_cash_minor = 0
+    # Tier 3: Net settled storefront orders (deduplicated by merchant business identity before channel buckets)
+    default_shop = str(mandate["storefront"].get("domain") or "default_store")
+    prepared_orders: List[Dict[str, Any]] = []
     for order in storefront_orders:
         if bool(order.get("is_test")) or str(order.get("financial_status") or "paid").lower() in ("voided", "cancelled", "unpaid"):
             continue
+        shop_scope = str(order.get("shop_domain") or order.get("storefront_domain") or order.get("store_id") or order.get("merchant_id") or default_shop)
         utm_pain, utm_arm = _parse_arm_from_utm(str(order.get("utm_content") or ""))
         arm_id = str(order.get("arm_id") or utm_arm)
         pain_id = str(order.get("pain_node_id") or arm_to_pain.get(arm_id, utm_pain))
         ch = str(order.get("channel") or plan["channel"]).lower()
+        entry = dict(order)
+        entry["_biz_shop"] = shop_scope
+        entry["_biz_arm"] = arm_id
+        entry["_biz_pain"] = pain_id
+        entry["_biz_ch"] = ch
+        prepared_orders.append(entry)
 
+    merged_orders = merge_business_records(
+        prepared_orders,
+        business_key_fn=lambda r: (r["_biz_shop"], str(r.get("order_id") or r.get("source_record_id") or "")),
+        explicit_numeric_fields=("gross_paid_minor", "refunded_minor", "chargeback_minor"),
+        defaults={"gross_paid_minor": 0, "refunded_minor": 0, "chargeback_minor": 0},
+        channel_fn=lambda r: r["_biz_ch"],
+    )
+
+    pending_reconciliation_orders: List[Dict[str, Any]] = []
+    for base in merged_orders["pending_reconciliation"]:
+        pending_reconciliation_orders.append({
+            "business_key": base["business_key"],
+            "conflict_fields": base["snapshot_conflict_fields"],
+            "verdict": "UNPROVEN",
+        })
+
+    total_store_net_cash_minor = 0
+    duplicate_order_count = merged_orders["same_channel_duplicates"]
+    snapshot_discrepancy_count = 0
+    cross_channel_claim_orders = 0
+
+    for order in merged_orders["merged"]:
         gross = require_minor_int(int(order.get("gross_paid_minor") or 0), "order.gross_paid_minor")
         refund = require_minor_int(int(order.get("refunded_minor") or 0), "order.refunded_minor")
         chargeback = require_minor_int(int(order.get("chargeback_minor") or 0), "order.chargeback_minor")
         net_cash = max(0, gross - refund - chargeback)
         total_store_net_cash_minor += net_cash
+        if order.get("snapshot_discrepancies"):
+            snapshot_discrepancy_count += 1
+        if len(order.get("claimed_channels") or []) > 1:
+            cross_channel_claim_orders += 1
+
+        utm_pain, utm_arm = _parse_arm_from_utm(str(order.get("utm_content") or ""))
+        arm_id = str(order.get("_biz_arm") or utm_arm)
+        pain_id = str(order.get("_biz_pain") or arm_to_pain.get(arm_id, utm_pain))
+        ch = str(order.get("_biz_ch") or plan["channel"]).lower()
 
         b3 = _bucket(arm_id, pain_id, ch)["tier3_verified"]
         b3["refund_and_chargeback_minor"] += refund + chargeback
-        if net_cash == 0:
-            continue
-        b3["settled_orders"] += 1
-        b3["verified_net_cash_minor"] += net_cash
 
+        mature = True
         if order.get("ordered_at"):
             ord_dt = _parse_utc_dt(str(order["ordered_at"]))
-            if (as_of - ord_dt).days < maturation_days:
-                b3["maturing_orders"] += 1
+            mature = (as_of - ord_dt).days >= maturation_days
+        if not mature:
+            b3["maturing_orders"] += 1
 
-        is_first = bool(order.get("is_first_order", int(order.get("customer_order_number") or 1) == 1))
-        if is_first:
-            b3["verified_new_customers"] += 1
-            b3["verified_new_customer_net_cash_minor"] += net_cash
-            cogs = int(order["cogs_minor"]) if order.get("cogs_minor") is not None else int(round(net_cash * cogs_bps / 10000.0))
-            ship = int(order["shipping_cost_minor"]) if order.get("shipping_cost_minor") is not None else default_ship
-            fee = int(order["gateway_fee_minor"]) if order.get("gateway_fee_minor") is not None else int(round(gross * fee_bps / 10000.0))
-            b3["verified_gross_profit_minor"] += net_cash - cogs - ship - fee
-        else:
+        is_first: Optional[bool] = None
+        if order.get("is_first_order") is not None:
+            is_first = bool(order["is_first_order"])
+        elif order.get("customer_order_number") is not None:
+            is_first = int(order["customer_order_number"]) == 1
+        elif isinstance(order.get("customer"), Mapping) and order["customer"].get("orders_count") is not None:
+            is_first = int(order["customer"]["orders_count"]) == 1
+
+        cogs = int(order["cogs_minor"]) if order.get("cogs_minor") is not None else int(round(net_cash * cogs_bps / 10000.0))
+        ship = int(order["shipping_cost_minor"]) if order.get("shipping_cost_minor") is not None else default_ship
+        fee = int(order["gateway_fee_minor"]) if order.get("gateway_fee_minor") is not None else int(round(gross * fee_bps / 10000.0))
+        profit = net_cash - cogs - ship - fee
+
+        if net_cash > 0:
+            b3["settled_orders"] += 1
+            b3["verified_net_cash_minor"] += net_cash
+            if mature:
+                b3["mature_verified_net_cash_minor"] += net_cash
+        b3["verified_gross_profit_minor"] += profit
+
+        if is_first is True:
+            if mature:
+                b3["verified_new_customers"] += 1
+                b3["verified_new_customer_net_cash_minor"] += net_cash
+            else:
+                b3["maturing_new_customer_orders"] += 1
+        elif is_first is False:
             b3["repeat_orders"] += 1
+        else:
+            b3["unclassified_customer_orders"] += 1
 
     # Compute derived unit-economics per bucket & Pain-level rollups
     total_spend_minor = 0
@@ -227,7 +288,16 @@ def reconcile_three_tier_ledger(
             "blended_nc_cac_minor": int(round(total_spend_minor / float(total_new_customers))) if total_new_customers > 0 else None,
             "blended_poas": round(total_profit_minor / float(total_spend_minor), 3) if total_spend_minor > 0 else None,
             "storefront_mer": round(total_store_net_cash_minor / float(total_spend_minor), 3) if total_spend_minor > 0 else None,
+            "unclassified_customer_orders": sum(r["tier3_verified"]["unclassified_customer_orders"] for r in buckets.values()),
+            "maturing_new_customer_orders": sum(r["tier3_verified"]["maturing_new_customer_orders"] for r in buckets.values()),
+            "duplicate_order_rows_ignored": duplicate_order_count,
+            "snapshot_discrepancy_orders": snapshot_discrepancy_count,
+            "cross_channel_claim_orders": cross_channel_claim_orders,
+            "pending_reconciliation_order_count": len(pending_reconciliation_orders),
+            "order_totals_from_business_ledger": True,
         },
+        "pending_reconciliation_orders": pending_reconciliation_orders,
+        "verdict": "UNPROVEN" if pending_reconciliation_orders and not buckets else ("PASS_WITH_GAP" if (pending_reconciliation_orders or snapshot_discrepancy_count or cross_channel_claim_orders or any_maturing) else "PASS"),
         "rows": sorted(buckets.values(), key=lambda x: (x["pain_node_id"], x["arm_id"])),
         "by_pain": sorted(pain_rollup.values(), key=lambda x: x["pain_node_id"]),
         "created_at": utc_now_iso(),
