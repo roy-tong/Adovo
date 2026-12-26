@@ -124,6 +124,11 @@ class AdovoConsoleApp:
         }
 
     def handle_api(self, path: str, body: Dict[str, Any]) -> Dict[str, Any]:
+        if path == "/api/ops":
+            from .ops import execute_operation
+            op = str(body.get("op") or "")
+            payload = dict(body.get("payload")) if isinstance(body.get("payload"), dict) else {k: v for k, v in body.items() if k != "op"}
+            return execute_operation(self.store, op, payload)
         if path == "/api/portfolio-scenarios":
             return build_scenario_comparison(**body)
         if path == "/api/channel-playbook":

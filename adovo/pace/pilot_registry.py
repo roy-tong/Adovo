@@ -150,3 +150,29 @@ def supersede_plan_if_active(
     pilot["current_step"] = 4 if steps_2_3_done else 2
     store.append_event("pilot.plan_superseded", {"plan_id": plan_id, "reason": reason, "plan_version": pilot["plan_version"]})
     return plan_id
+
+
+def find_pilot(
+    store: PaceStore,
+    *,
+    account_id: Optional[str] = None,
+    project_id: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Non-mutating lookup: explicit key if given, otherwise most recently active pilot."""
+    index = _load_index(store)
+    if account_id is not None or project_id is not None:
+        pid = index.get("entries", {}).get(pilot_key(str(account_id or "default"), str(project_id or "default")))
+    else:
+        last_key = index.get("last_active_key")
+        pid = index.get("entries", {}).get(last_key) if last_key else None
+        if not pid:
+            try:
+                return store.load_artifact("pilot", PILOT_STATE_ID)
+            except FileNotFoundError:
+                return None
+    if not pid:
+        return None
+    try:
+        return store.load_artifact("pilot", pid)
+    except FileNotFoundError:
+        return None

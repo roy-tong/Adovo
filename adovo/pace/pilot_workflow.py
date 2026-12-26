@@ -229,6 +229,8 @@ def ingest_pilot_metrics_and_brief(
         pilot["steps"]["5"]["last_decision_id"] = decision["decision_id"]
         pilot["steps"]["5"]["last_brief_id"] = brief["brief_id"]
         pilot["steps"]["5"]["verdict"] = decision["verdict"]
+        pilot["steps"]["5"]["last_cumulative_spend_minor"] = int(cum_spend)
+        pilot["steps"]["5"]["last_balance_unknown"] = bool(reconciled["measurement"].get("balance_unknown"))
         store.save_artifact("pilot", pilot["pilot_id"], pilot)
     else:
         store.append_event("pilot.stale_result_recorded", {"plan_id": target_plan_id, "decision_id": decision["decision_id"]})

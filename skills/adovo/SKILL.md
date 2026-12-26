@@ -59,3 +59,15 @@ All extended behavior routes through `adovo.ops` and is shared with MCP via exis
 - **`tel.json`** (`guard`): `{"<arm_id>": {"spend_minor": 15000, "verified_orders": 0, "sku_in_stock": false, "landing_http_status": 200}}`.
 - **`--gateway-csv`** (Stripe/PayPal): CSV with `Order ID` (or `Invoice Number`/`Reference`), `Type` (`charge`/`refund`/`dispute`) or `Status` (`refunded`/`disputed`), `Amount` (or `Amount Refunded`), `Fee`.
 - **`reconcile.json`**: `{"plan_id": "exp_...", "currency": "USD", "storefront_platform": "shopify", "as_of_date": "2026-12-22T00:00:00Z", "platform_rows": [{"channel": "meta", "arm_id": "...", "spend_minor": 10000, "impressions": 5000, "clicks": 100, "click_conversions": 2, "view_conversions": 1, "claimed_revenue_minor": 59700}], "observed_sessions": [{"utm_content": "<arm.utm_content>", "sessions": 95, "add_to_cart": 10, "initiated_checkout": 4}], "storefront_orders": [{"order_id": "O1", "utm_content": "<arm.utm_content>", "utm_source": "meta", "financial_status": "paid", "customer": {"orders_count": 1}, "gross_paid_minor": 19900, "ordered_at": "2026-12-01T10:00:00Z"}]}`.
+
+## Continuous delegation and cross-session resume (AD-15 / AD-16)
+
+When the user says "继续" (continue), "再补一波数据" (update), or returns days later, do not ask them to restate history. Use the shared `ops` service (identical across CLI `adovo ops --op ...`, MCP extended ops, and Web `/api/ops`):
+
+- `adovo ops --op review --input review.json` (or `{}`) -> resumes the active account/project pilot, budget version, open items, unconfirmed actions and remaining budget (`null` with `balance_unknown: true` when unknown; never read unknown as 0).
+- `adovo ops --op observe --input obs.json` -> ingests cumulative order snapshots (`snapshots`, `article_id`, `expected_order_ids`, `start`, `end`, `currency`, `target_read_cost_minor`, `business_goal`). Re-importing the same screenshot never double-counts. If one order is missing, only ask for that order (`missing_order_ids`), and `delta` stays `null` until complete.
+- `adovo ops --op action_state` -> records `action_type` (`pause`, `manual_operator_card`, `new_commitment`) and optional `receipt`. Manual cards without a receipt and operator self-reports of a stop never clear open remote exposure; only `receipt_type: "platform_readback"` with `remote_status: "PAUSED"` confirms stop.
+- `adovo ops --op close` -> closes a local review period only; it never pauses remote orders.
+- Never claim background monitoring unless the host actually scheduled a job: Adovo's resume card states whether it is waiting for the user's next "继续".
+
+The `custody_drill` op and `feedback_retract` op verify offline action-state invariants and retract stale cross-product feedback by reference. Passing an offline drill is not L3 acceptance.

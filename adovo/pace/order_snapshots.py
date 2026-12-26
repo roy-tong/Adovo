@@ -178,7 +178,7 @@ def compute_order_window(
     if len(currencies) > 1:
         raise ValueError("mixed currencies in order window")
 
-    missing_endpoints: List[str] = []
+    missing_endpoints: List[str] = []  # orders partially present but missing exact start/end snapshot
     counter_reset_order_ids: List[str] = []
     orders_delta: Dict[str, Dict[str, int]] = {}
     cumulative: Dict[str, int] = {f: 0 for f in SNAPSHOT_FIELDS}
@@ -187,6 +187,8 @@ def compute_order_window(
 
     for oid in expected:
         by_time = series.get(oid, {})
+        if oid in missing_order_ids:
+            continue
         if start_epoch not in by_time or end_epoch not in by_time:
             missing_endpoints.append(oid)
             continue
@@ -207,7 +209,7 @@ def compute_order_window(
             delta_total[f] += diffs[f]
             cumulative[f] += last_vals[i]
 
-    incomplete = bool(missing_order_ids or missing_endpoints or counter_reset_order_ids or len(currencies) > 1 or extra_order_ids)
+    incomplete = bool(missing_order_ids or missing_endpoints or counter_reset_order_ids or len(currencies) > 1)
     if strict and (missing_order_ids or missing_endpoints or counter_reset_order_ids):
         raise ValueError("incomplete or non-monotonic order window: missing=%s endpoints=%s resets=%s" % (missing_order_ids, missing_endpoints, counter_reset_order_ids))
 
@@ -225,8 +227,7 @@ def compute_order_window(
         questions.append("订单 %s 缺少窗口起点或终点快照。" % "、".join(missing_endpoints))
     if counter_reset_order_ids:
         questions.append("订单 %s 计数回落，疑似更正或统计口径变化，请核对平台修订号。" % "、".join(counter_reset_order_ids))
-    if extra_order_ids:
-        questions.append("窗口内出现未列入本组预期的订单记录，请确认是否属于同篇文章其他并发订单。")
+    # Extra concurrent orders on the same article are reported in unexpected_order_ids as context, not as missing-order nagging.
 
     return {
         "schema": "adovo.deduplicated-conversions/1",
