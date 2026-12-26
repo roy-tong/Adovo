@@ -112,7 +112,7 @@ ALL_MCP_TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "adovo_draft_mandate",
-        "description": "Draft a capital & storefront Mandate and submit a PENDING independent approval request (MCP cannot self-sign).",
+        "description": "Draft a capital & storefront Mandate only; approval requests and signing are explicit separate operations.",
         "inputSchema": {
             "type": "object",
             "required": [
@@ -356,11 +356,10 @@ def dispatch_tool_call(name: str, arguments: Dict[str, Any], *, profile: Optiona
             sign_mandate_cli_only(store, "forbidden", signed_by="mcp_agent", token_nonce="", confirmation_phrase=CONFIRMATION_PHRASE, via_mcp=True)
         clean_args = {k: v for k, v in arguments.items() if k not in ("workspace", "attempt_self_sign")}
         doc = create_draft_mandate(store, **clean_args)
-        req = submit_mandate_approval_request(store, doc["mandate_id"], requested_by="mcp_draft_mandate")
         return {
             "mandate": doc,
-            "approval_request": req,
-            "human_approval_note": "An independent approver confirms at the external approval authority endpoint and returns a signed receipt to attach via `adovo mandate attach --receipt-file`. Self-signing is disabled.",
+            "approval_request": None,
+            "human_approval_note": "Draft only. A separate explicit request and independent external approval are required; no token or signature was requested.",
         }
     if name == "adovo_audit_signals":
         if arguments.get("probe_url"):

@@ -16,7 +16,10 @@ import hmac
 import json
 import os
 import secrets
+import urllib.error
+import urllib.request
 from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
@@ -71,7 +74,7 @@ def trust_store_path(path: Optional[str] = None) -> Path:
     raw = path or os.environ.get("ADOVO_TRUST_STORE") or ""
     if raw:
         return Path(raw).expanduser().resolve()
-    return (Path.home() / ".adovo" / "trusted-authorities.json").resolve()
+    return Path("/etc/adovo/trusted-authorities.json").resolve()
 
 
 def load_trust_store(path: Optional[str] = None) -> Dict[str, Any]:
@@ -92,20 +95,25 @@ def enroll_authority_in_trust_store(
     *,
     trust_store: Optional[str] = None,
     label: str = "",
+    broker_url: str = "",
 ) -> Dict[str, Any]:
     """Operator-side enrollment of a public authority key into the trust store."""
     home = Path(authority_home).expanduser().resolve()
     pub_hex = (home / "public_key.hex").read_text(encoding="utf-8").strip()
     authority_id = "auth_" + pub_hex[:16]
     target = trust_store_path(trust_store)
+    entry: Dict[str, Any] = {
+        "public_key_hex": pub_hex,
+        "label": label or authority_id,
+        "enrolled_at": utc_now_iso(),
+    }
+    if broker_url:
+        entry["broker_url"] = broker_url.rstrip("/")
+    else:
+        entry["home"] = str(home)
     with exclusive_lock(target.parent / (".%s.lock" % target.name)):
         doc = load_trust_store(str(target))
-        doc["authorities"][authority_id] = {
-            "public_key_hex": pub_hex,
-            "home": str(home),
-            "label": label or authority_id,
-            "enrolled_at": utc_now_iso(),
-        }
+        doc["authorities"][authority_id] = entry
         atomic_write_json(target, doc)
     return {"trust_store": str(target), "authority_id": authority_id, "public_key_hex": pub_hex}
 
@@ -122,13 +130,19 @@ def resolve_trusted_authority(
         raise PermissionError("approval authority %r is not enrolled in the trusted authority store" % authority_id)
     if str(entry.get("public_key_hex") or "") != str(public_key_hex or ""):
         raise PermissionError("approval authority public key does not match enrolled trust anchor")
+    out = dict(entry)
+    broker_url = str(entry.get("broker_url") or "").strip()
+    if broker_url:
+        if not broker_url.startswith(("http://127.0.0.1:", "http://localhost:", "https://")):
+            raise PermissionError("approval broker URL must use HTTPS or loopback HTTP")
+        out["broker_url"] = broker_url.rstrip("/")
+        return out
     home = Path(str(entry.get("home") or "")).expanduser()
     if not home.is_dir():
         raise PermissionError("trusted approval authority home is unavailable")
     pub_file = home / "public_key.hex"
     if not pub_file.is_file() or pub_file.read_text(encoding="utf-8").strip() != entry["public_key_hex"]:
         raise PermissionError("trusted approval authority key file mismatch")
-    out = dict(entry)
     out["home"] = str(home.resolve())
     return out
 
@@ -588,5 +602,115 @@ class ApprovalAuthority:
                 "scope": list(receipt.get("allowed_actions") or []),
             }
 
-    def enroll_in_trust_store(self, *, trust_store: Optional[str] = None, label: str = "") -> Dict[str, Any]:
-        return enroll_authority_in_trust_store(str(self.home), trust_store=trust_store, label=label or self.authority_id)
+    def enroll_in_trust_store(
+        self, *, trust_store: Optional[str] = None, label: str = "", broker_url: str = ""
+    ) -> Dict[str, Any]:
+        return enroll_authority_in_trust_store(
+            str(self.home), trust_store=trust_store, label=label or self.authority_id, broker_url=broker_url
+        )
+
+
+def _broker_signature_body(request: Mapping[str, Any], result: Mapping[str, Any]) -> bytes:
+    return canonical_json_bytes({"request": dict(request), "result": dict(result)})
+
+
+class RemoteApprovalAuthorityClient:
+    """Untrusted caller proxy for an authority broker; responses are signed by the enrolled key."""
+
+    def __init__(self, broker_url: str, public_key_hex: str):
+        self.broker_url = broker_url.rstrip("/")
+        self.public_key_hex = public_key_hex
+
+    def _call(self, operation: str, payload: Mapping[str, Any]) -> Dict[str, Any]:
+        request = {"op": operation, "payload": dict(payload)}
+        raw = json.dumps(request, ensure_ascii=False).encode("utf-8")
+        http_request = urllib.request.Request(
+            self.broker_url + "/rpc", data=raw, headers={"Content-Type": "application/json"}, method="POST"
+        )
+        try:
+            with urllib.request.urlopen(http_request, timeout=30) as response:
+                envelope = json.loads(response.read().decode("utf-8"))
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            raise PermissionError("approval broker unavailable") from exc
+        result = envelope.get("result")
+        from .ed25519 import verify as ed_verify
+        signature_hex = str(envelope.get("signature_hex") or "")
+        try:
+            valid = isinstance(result, dict) and ed_verify(
+                bytes.fromhex(self.public_key_hex),
+                _broker_signature_body(request, result),
+                bytes.fromhex(signature_hex),
+            )
+        except (ValueError, TypeError):
+            valid = False
+        if not valid:
+            raise PermissionError("approval broker response signature invalid")
+        return dict(result)
+
+    def _static_verify(self, receipt: Mapping[str, Any], mandate_doc: Mapping[str, Any], *, allow_test_realm: bool = False) -> None:
+        self._call("static_verify", {
+            "receipt": dict(receipt), "mandate_doc": dict(mandate_doc), "allow_test_realm": allow_test_realm
+        })
+
+    def consume_for_signing(self, receipt: Mapping[str, Any], *, mandate_doc: Mapping[str, Any]) -> Dict[str, Any]:
+        return self._call("consume_for_signing", {"receipt": dict(receipt), "mandate_doc": dict(mandate_doc)})
+
+    def verify_and_authorize_use(self, receipt: Mapping[str, Any], mandate_doc: Mapping[str, Any], **kwargs: Any) -> Dict[str, Any]:
+        return self._call("verify_and_authorize_use", {
+            "receipt": dict(receipt), "mandate_doc": dict(mandate_doc), "kwargs": kwargs
+        })
+
+    def submit_request(self, mandate: Mapping[str, Any], **kwargs: Any) -> Dict[str, Any]:
+        return self._call("submit_request", {"mandate": dict(mandate), "kwargs": kwargs})
+
+
+def make_authority_broker_server(authority: ApprovalAuthority, host: str = "127.0.0.1", port: int = 0) -> ThreadingHTTPServer:
+    """Create a broker exposing request/verify operations only; approval is never network-exposed."""
+    from .ed25519 import sign as ed_sign
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            if self.path != "/rpc":
+                self.send_response(404)
+                self.end_headers()
+                return
+            try:
+                size = int(self.headers.get("Content-Length") or "0")
+                if size <= 0 or size > 2 * 1024 * 1024:
+                    raise ValueError("invalid request size")
+                request = json.loads(self.rfile.read(size).decode("utf-8"))
+                payload = request.get("payload") or {}
+                operation = request.get("op")
+                if operation == "static_verify":
+                    authority._static_verify(
+                        payload["receipt"], payload["mandate_doc"],
+                        allow_test_realm=bool(payload.get("allow_test_realm", False)),
+                    )
+                    result: Dict[str, Any] = {"ok": True}
+                elif operation == "consume_for_signing":
+                    result = authority.consume_for_signing(payload["receipt"], mandate_doc=payload["mandate_doc"])
+                elif operation == "verify_and_authorize_use":
+                    result = authority.verify_and_authorize_use(
+                        payload["receipt"], payload["mandate_doc"], **(payload.get("kwargs") or {})
+                    )
+                elif operation == "submit_request":
+                    result = authority.submit_request(payload["mandate"], **(payload.get("kwargs") or {}))
+                else:
+                    raise PermissionError("unsupported broker operation")
+                body = _broker_signature_body(request, result)
+                envelope = {"result": result, "signature_hex": ed_sign(authority._require_seed(), body).hex()}
+                status = 200
+            except Exception as exc:
+                envelope = {"error": type(exc).__name__, "message": str(exc)[:300]}
+                status = 403
+            encoded = json.dumps(envelope, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(encoded)))
+            self.end_headers()
+            self.wfile.write(encoded)
+
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+    return ThreadingHTTPServer((host, port), Handler)

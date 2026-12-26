@@ -239,6 +239,49 @@ class MandateAuthoritySecurityTest(unittest.TestCase):
             stage_experiment_paused(live_store, plan_id="p_nonexist", match_id="m_nonexist", adapter=LiveSpyAdapter())
 
 
+class ExternalAuthorityBoundaryTest(unittest.TestCase):
+    def test_same_uid_trust_store_and_self_sign_chain_are_rejected_for_production(self):
+        from tests.approval_testkit import REAL_REQUIRE_EXTERNAL_TRUST_STORE
+
+        with tempfile.TemporaryDirectory() as td, mock.patch(
+            "adovo.pace.mandate._require_external_trust_store",
+            side_effect=REAL_REQUIRE_EXTERNAL_TRUST_STORE,
+        ):
+            root = Path(td)
+            store = PaceStore(root / "ws")
+            draft = create_draft_mandate(
+                store, brand_name="AttackCo", storefront_platform="shopify",
+                storefront_domain="attack.example.com", currency="USD",
+                channels=[{"channel": "meta", "account_id": "act_attack"}],
+                daily_account_cap_minor=10000, arm_stop_loss_minor=5000, target_nc_cac_minor=3000,
+            )
+            auth = ApprovalAuthority(str(root / "authority"), realm="production")
+            trust = root / "trusted.json"
+            auth.enroll_in_trust_store(trust_store=str(trust), broker_url="http://127.0.0.1:9")
+            with self.assertRaises(PermissionError):
+                REAL_REQUIRE_EXTERNAL_TRUST_STORE(str(trust))
+            req = submit_mandate_approval_request(store, draft["mandate_id"], authority_home=str(auth.home))
+            token = (auth.home / "bootstrap-approver-token").read_text().strip()
+            receipt = auth.approve(req["request_id"], approver_token=token)
+            with self.assertRaises(PermissionError):
+                attach_independent_approval(
+                    store, draft["mandate_id"], receipt=receipt, trust_store=str(trust)
+                )
+            self.assertEqual(
+                "PENDING_HUMAN_SIGNOFF",
+                store.load_artifact("mandates", draft["mandate_id"])["status"],
+            )
+
+    def test_enrolled_broker_cannot_be_replaced_by_unsigned_local_client(self):
+        from adovo.pace.approval_authority import RemoteApprovalAuthorityClient
+        from adovo.pace.ed25519 import generate_seed
+
+        client = RemoteApprovalAuthorityClient("http://127.0.0.1:1", "00" * 32)
+        with self.assertRaises(PermissionError):
+            client._static_verify({}, {}, allow_test_realm=False)
+        self.assertEqual(len(generate_seed()), 32)
+
+
 class CreativeDiversityGateTest(unittest.TestCase):
     def test_vacuous_and_malformed_inputs_never_pass(self):
         r0 = check_creative_dna_diversity([])

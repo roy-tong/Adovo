@@ -8,7 +8,9 @@ write authority. Environment variables never relax verification.
 """
 from __future__ import annotations
 
+import os
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Dict, Mapping, Optional, Sequence
 
 from ..schemas import (
@@ -27,6 +29,7 @@ from .approval_authority import (
     MANDATE_PURPOSE,
     SCHEMA_APPROVAL_REQUEST,
     ApprovalAuthority,
+    RemoteApprovalAuthorityClient,
     load_trust_store,
     resolve_trusted_authority,
     verify_receipt_signature,
@@ -133,6 +136,7 @@ def submit_mandate_approval_request(
     mandate_id: str,
     *,
     authority_home: Optional[str] = None,
+    authority_url: str = "",
     task_id: str = "",
     scope: Optional[Sequence[str]] = None,
     plan_sha256: str = "",
@@ -146,18 +150,22 @@ def submit_mandate_approval_request(
     mandate = store.load_artifact("mandates", mandate_id)
     effective_task = (task_id or "").strip() or ("mandate:%s" % mandate_id)
     auth_home = (authority_home or os.environ.get("ADOVO_APPROVAL_AUTHORITY_HOME") or "").strip()
-    if auth_home:
+    auth_url = (authority_url or os.environ.get("ADOVO_APPROVAL_AUTHORITY_URL") or "").strip()
+    request_kwargs = {
+        "task_id": effective_task,
+        "purpose": MANDATE_PURPOSE,
+        "scope": scope,
+        "plan_sha256": plan_sha256,
+        "max_daily_budget_minor": max_daily_budget_minor,
+        "requested_by": requested_by,
+        "ttl_seconds": ttl_seconds,
+    }
+    if auth_url:
+        authority = _remote_client_for_broker(auth_url)
+        result = authority.submit_request(mandate, **request_kwargs)
+    elif auth_home:
         auth = ApprovalAuthority(auth_home, create=False)
-        result = auth.submit_request(
-            mandate,
-            task_id=effective_task,
-            purpose=MANDATE_PURPOSE,
-            scope=scope,
-            plan_sha256=plan_sha256,
-            max_daily_budget_minor=max_daily_budget_minor,
-            requested_by=requested_by,
-            ttl_seconds=ttl_seconds,
-        )
+        result = auth.submit_request(mandate, **request_kwargs)
     else:
         now = datetime.now(timezone.utc)
         expires = (now + timedelta(seconds=max(1, int(ttl_seconds)))).replace(microsecond=0)
@@ -217,21 +225,72 @@ def _simulation_trust_path_for(store_root: Any, receipt: Mapping[str, Any]) -> O
     return str(candidate) if candidate.is_file() else None
 
 
+def _require_external_trust_store(path: Optional[str]) -> Path:
+    candidate = Path(trust_store_path(path)).resolve()
+    if candidate.is_symlink() or not candidate.is_file():
+        raise PermissionError("production trust store must be an existing regular file")
+    current_uid = os.geteuid()
+    cursor = candidate
+    while True:
+        info = cursor.stat()
+        if cursor == candidate:
+            if info.st_uid == current_uid or (info.st_mode & 0o022):
+                raise PermissionError("production trust store is owned or writable by the caller")
+        elif info.st_uid == current_uid and (info.st_mode & 0o222):
+            raise PermissionError("production trust store has a caller-writable parent directory")
+        if cursor.parent == cursor:
+            break
+        cursor = cursor.parent
+    return candidate
+
+
+def trust_store_path(path: Optional[str] = None) -> Path:
+    raw = path or os.environ.get("ADOVO_TRUST_STORE") or ""
+    if raw:
+        return Path(raw).expanduser().resolve()
+    return Path("/etc/adovo/trusted-authorities.json")
+
+
+def _remote_client_for_broker(broker_url: str) -> RemoteApprovalAuthorityClient:
+    authority_id = ""
+    trusted_path = _require_external_trust_store(None)
+    doc = load_trust_store(str(trusted_path))
+    for key, entry in (doc.get("authorities") or {}).items():
+        if str(entry.get("broker_url") or "").rstrip("/") == broker_url.rstrip("/"):
+            authority_id = key
+            break
+    if not authority_id:
+        raise PermissionError("approval broker is not enrolled in the production trust store")
+    entry = resolve_trusted_authority(
+        authority_id, str((doc.get("authorities") or {})[authority_id].get("public_key_hex") or "")
+    )
+    return RemoteApprovalAuthorityClient(str(entry["broker_url"]), str(entry["public_key_hex"]))
+
+
 def _trusted_authority_client(
     receipt: Mapping[str, Any],
     *,
     trust_store: Optional[str] = None,
     store_root: Any = None,
     allow_simulation_trust: bool = False,
-) -> ApprovalAuthority:
+) -> Any:
     authority_id = str(receipt.get("authority_id") or "")
     pub_hex = str(receipt.get("authority_public_key") or "")
     if not verify_receipt_signature(receipt, expected_public_key_hex=pub_hex or None):
         raise PermissionError("approval receipt signature invalid")
+    production = str(receipt.get("realm") or "") == "production"
     ts = trust_store
-    if ts is None and allow_simulation_trust and store_root is not None:
+    if production:
+        _require_external_trust_store(ts)
+    elif ts is None and allow_simulation_trust and store_root is not None:
         ts = _simulation_trust_path_for(store_root, receipt)
     entry = resolve_trusted_authority(authority_id, pub_hex, trust_store=ts)
+    if production:
+        if not entry.get("broker_url"):
+            raise PermissionError("production Mandate verification requires an enrolled approval broker")
+        return RemoteApprovalAuthorityClient(str(entry["broker_url"]), str(entry["public_key_hex"]))
+    if entry.get("broker_url"):
+        return RemoteApprovalAuthorityClient(str(entry["broker_url"]), str(entry["public_key_hex"]))
     client = ApprovalAuthority(str(entry["home"]), create=False)
     if client.public_key_hex != entry["public_key_hex"]:
         raise PermissionError("authority key changed on disk; re-enrollment required")

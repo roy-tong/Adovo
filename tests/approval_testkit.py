@@ -10,10 +10,12 @@ import atexit
 import os
 import shutil
 import tempfile
+import threading
+from unittest import mock
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from adovo.pace.approval_authority import ApprovalAuthority
+from adovo.pace.approval_authority import ApprovalAuthority, make_authority_broker_server
 from adovo.pace.mandate import (
     attach_independent_approval,
     create_draft_mandate,
@@ -26,6 +28,21 @@ _DEFAULT_TRUST = _SESSION_DIR / "trust-store.json"
 os.environ.setdefault("ADOVO_TRUST_STORE", str(_DEFAULT_TRUST))
 
 _AUTHORITIES: Dict[Any, ApprovalAuthority] = {}
+_BROKERS: Dict[Any, Any] = {}
+from adovo.pace import mandate as _mandate_module
+REAL_REQUIRE_EXTERNAL_TRUST_STORE = _mandate_module._require_external_trust_store
+_TRUST_PATCH = mock.patch("adovo.pace.mandate._require_external_trust_store", side_effect=lambda path=None: Path(path or os.environ["ADOVO_TRUST_STORE"]))
+_TRUST_PATCH.start()
+atexit.register(_TRUST_PATCH.stop)
+
+
+def _stop_brokers() -> None:
+    for server in _BROKERS.values():
+        server.shutdown()
+        server.server_close()
+
+
+atexit.register(_stop_brokers)
 
 
 def active_trust_store() -> str:
@@ -37,7 +54,12 @@ def authority_for(store: Any, *, realm: str = "production", approver_id: str = "
     if key not in _AUTHORITIES:
         home = _SESSION_DIR / ("auth-%d" % len(_AUTHORITIES))
         auth = ApprovalAuthority(str(home), realm=realm)
-        auth.enroll_in_trust_store(trust_store=active_trust_store(), label="test-authority")
+        server = make_authority_broker_server(auth)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        broker_url = "http://127.0.0.1:%d" % server.server_address[1]
+        auth.enroll_in_trust_store(trust_store=active_trust_store(), label="test-authority", broker_url=broker_url)
+        _BROKERS[key] = server
         _AUTHORITIES[key] = auth
     return _AUTHORITIES[key]
 

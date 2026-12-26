@@ -9,7 +9,9 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from .pace.approval_authority import ApprovalAuthority, enroll_authority_in_trust_store, trust_store_path
+from .pace.approval_authority import (
+    ApprovalAuthority, enroll_authority_in_trust_store, make_authority_broker_server, trust_store_path,
+)
 from .pace.creative_intelligence import CreativeDnaInputError
 from .pace.mandate import (
     attach_independent_approval,
@@ -49,6 +51,7 @@ def register_mandate_parsers(sub: argparse._SubParsersAction) -> None:
     m_req = m_sub.add_parser("request")
     m_req.add_argument("--mandate-id", required=True)
     m_req.add_argument("--authority-home", default="")
+    m_req.add_argument("--authority-url", default="")
     m_req.add_argument("--task-id", default="")
     m_req.add_argument("--scope", default="", help="Comma-separated allowed action scope")
     m_req.add_argument("--plan-sha256", default="")
@@ -75,6 +78,11 @@ def register_support_parsers(sub: argparse._SubParsersAction) -> None:
     a_enr = a_sub.add_parser("enroll")
     a_enr.add_argument("--home", required=True)
     a_enr.add_argument("--trust-store", default="")
+    a_enr.add_argument("--broker-url", default="")
+    a_srv = a_sub.add_parser("serve", help="Serve request/verify operations; approval remains local to the authority owner")
+    a_srv.add_argument("--home", required=True)
+    a_srv.add_argument("--host", default="127.0.0.1")
+    a_srv.add_argument("--port", type=int, default=0)
     a_ls = a_sub.add_parser("list")
     a_ls.add_argument("--home", required=True)
     a_ls.add_argument("--status", default="")
@@ -106,6 +114,7 @@ def register_support_parsers(sub: argparse._SubParsersAction) -> None:
 
 def _emit(payload: Dict[str, Any]) -> None:
     sys.stdout.write(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+    sys.stdout.flush()
 
 
 def _read_json_file(path_str: str) -> Dict[str, Any]:
@@ -139,8 +148,23 @@ def handle_approval_authority_cli(args: argparse.Namespace) -> int:
         _emit(out)
         return EXIT_OK
     if op == "enroll":
-        out = enroll_authority_in_trust_store(args.home, trust_store=args.trust_store or None)
+        out = enroll_authority_in_trust_store(
+            args.home, trust_store=args.trust_store or None, broker_url=args.broker_url
+        )
         _emit(out)
+        return EXIT_OK
+    if op == "serve":
+        auth = ApprovalAuthority(args.home, create=False)
+        server = make_authority_broker_server(auth, args.host, args.port)
+        _emit({
+            "broker_url": "http://%s:%d" % server.server_address[:2],
+            "authority_id": auth.authority_id,
+            "public_key_hex": auth.public_key_hex,
+        })
+        try:
+            server.serve_forever()
+        finally:
+            server.server_close()
         return EXIT_OK
     auth = ApprovalAuthority(args.home, create=False)
     if op == "list":
@@ -183,6 +207,7 @@ def handle_mandate_cli(store: Any, args: argparse.Namespace) -> int:
                 store,
                 args.mandate_id,
                 authority_home=args.authority_home or None,
+                authority_url=args.authority_url,
                 task_id=args.task_id,
                 scope=scope,
                 plan_sha256=getattr(args, "plan_sha256", ""),
