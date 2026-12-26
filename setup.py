@@ -35,6 +35,12 @@ class PaceWheel(bdist_wheel):
         if plat.startswith("macosx") and plat.endswith("_universal2"):
             arch = "arm64" if platform.machine() == "arm64" else "x86_64"
             plat = plat[:-len("universal2")] + arch
+        if plat.startswith("macosx") and plat.endswith("_arm64"):
+            parts = plat.split("_")
+            if len(parts) >= 3 and int(parts[1]) < 11:
+                parts[1] = "11"
+            plat = "_".join(parts)
+        plat = os.environ.get("ADOVO_WHEEL_PLATFORM") or plat
         return ("py3", "none", plat)
 
 
