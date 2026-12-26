@@ -260,14 +260,22 @@ def build_scenario_comparison(
     def _lane(ch: str) -> str:
         return "search" if ch in ("google",) else ("lead_intent" if ch in ("xiaohongshu",) else "content_social")
 
-    support = next((ch for ch in eligible[1:] if _lane(ch) != _lane(eligible[0])), None) if eligible else None
-    portfolio_count = min(3, len(eligible))
+    perf_scores = verified_performance_scores or {}
+    use_history_for_allocation = bool(perf_scores) and data_quality == "verified"
+    if use_history_for_allocation and eligible:
+        focus_pick = sorted(eligible, key=lambda ch: (-adjusted_scores([ch])[ch], -static_scores[ch], ch))[0]
+        ordered_eligible = [focus_pick] + [ch for ch in eligible if ch != focus_pick]
+    else:
+        ordered_eligible = eligible
+    support = next((ch for ch in ordered_eligible[1:] if _lane(ch) != _lane(ordered_eligible[0])), None) if ordered_eligible else None
+    portfolio_count = min(3, len(ordered_eligible))
     scenario_defs = [
-        ("focus", "单渠道集中验证", eligible[:1]),
-        ("core_plus_support", "主渠道加承接渠道", ([eligible[0]] + ([support] if support and support != eligible[0] else [])) if eligible else []),
-        ("portfolio", "多渠道组合探索", eligible[:portfolio_count]),
+        ("focus", "单渠道集中验证", ordered_eligible[:1]),
+        ("core_plus_support", "主渠道加承接渠道", ([ordered_eligible[0]] + ([support] if support and support != ordered_eligible[0] else [])) if ordered_eligible else []),
+        ("portfolio", "多渠道组合探索", ordered_eligible[:portfolio_count]),
     ]
     scenarios: List[Dict[str, Any]] = []
+    required_test_budget_ref = target_nc_cac_minor * min_verified_outcomes
     for key, label, selected in scenario_defs:
         if selected:
             plan = build_portfolio_strategy(
@@ -286,10 +294,30 @@ def build_scenario_comparison(
             )
             plan.update({"verdict": "BLOCKED", "planning_status": "NO_COMPATIBLE_CHANNEL", "plans": []})
         scores = adjusted_scores([p["channel"] for p in plan["plans"]])
+        static_alloc = {p["channel"]: p["daily_budget_minor"] for p in plan["plans"]}
+        if use_history_for_allocation and len(plan["plans"]) > 1 and sum(scores.values()) > 0:
+            reweighted = _allocate_integer_budget(daily_budget_minor, [(p["channel"], scores[p["channel"]]) for p in plan["plans"]])
+            for item in plan["plans"]:
+                item["daily_budget_minor"] = reweighted[item["channel"]]
+                item["test_period_budget_minor"] = reweighted[item["channel"]] * int(plan["test_days"])
+                item["recommended_stop_loss_minor"] = min(required_test_budget_ref, reweighted[item["channel"]] * int(plan["test_days"]))
+            plan["allocated_total_daily_minor"] = sum(p["daily_budget_minor"] for p in plan["plans"])
+            plan["budget_allocation_basis"] = "verified_performance_adjusted"
+        elif perf_scores:
+            plan["budget_allocation_basis"] = "static_objective_score_history_not_applied"
+            plan["history_not_applied_reason"] = (
+                "verified_performance_scores supplied, but data_quality is '%s' (requires 'verified' for direct budget weighting); factors shown side-by-side only."
+                % data_quality
+            )
+        else:
+            plan["budget_allocation_basis"] = "static_objective_score"
         for item in plan["plans"]:
             item["static_objective_score"] = static_scores[item["channel"]]
-            item["verified_performance_factor"] = (verified_performance_scores or {}).get(item["channel"], 1.0)
+            item["verified_performance_factor"] = perf_scores.get(item["channel"], 1.0)
             item["combined_ranking_score"] = round(scores[item["channel"]], 3)
+            item["static_only_budget_minor"] = static_alloc[item["channel"]]
+            item["budget_delta_vs_static_minor"] = item["daily_budget_minor"] - static_alloc[item["channel"]]
+        plan["plans"].sort(key=lambda x: (-x["combined_ranking_score"], x["channel"]))
         plan.update({
             "scenario_key": key,
             "scenario_label": label,
@@ -314,5 +342,6 @@ def build_scenario_comparison(
         "objective": objective, "region": (region or "").upper(), "currency": currency,
         "daily_budget_minor": daily_budget_minor, "target_nc_cac_minor": target_nc_cac_minor,
         "scenarios": scenarios, "explanations": explanations,
-        "selection_policy": "verified_performance_scores are an explicit optional input and remain separate from static objective scores.",
+        "selection_policy": ("Verified performance factors reweight focus selection and scenario budgets because data_quality='verified'; static_only_budget_minor preserves the static-only replay." if use_history_for_allocation else "verified_performance_scores are an explicit optional input and remain separate from static objective scores; unchanged budgets are explained per scenario."),
+        "history_used_for_budget_allocation": use_history_for_allocation,
     }
