@@ -28,11 +28,72 @@ from .intake_gate import (
 )
 
 
+def _objective_review(
+    *,
+    business_objective: str,
+    reconciled: Mapping[str, Any],
+    target_cost_minor: int,
+    elapsed_hours: float,
+    orders_running: Optional[bool],
+    new_budget_minor: int = 0,
+) -> Dict[str, Any]:
+    pt = reconciled["platform_tier"]
+    spend = int(pt.get("spend_minor") or 0)
+    results = pt.get("platform_results")
+    follows = reconciled.get("observed_tier", {}).get("order_follows")
+    met = bool(results) and results > 0 and spend > 0 and spend <= target_cost_minor * int(results)
+    platform_follows = pt.get("follows")
+    follow_cost = int(round(spend / float(platform_follows))) if platform_follows else None
+    review: Dict[str, Any] = {
+        "business_objective": business_objective,
+        "new_budget_recommendation_minor": 0,
+        "original_order": "UNKNOWN",
+        "causal_increment": None,
+        "platform_delivery": {
+            "spend_minor": spend, "platform_results": results,
+            "meets_target_unrounded": met, "unit_cost_display_minor": pt.get("platform_unit_cost_minor"),
+        },
+        "attributed_followers": {
+            "platform_follows": platform_follows, "attributed_cost_minor": follow_cost,
+            "retention_verified": False, "note": "订单归因关注不等于持续阅读者；缺队列时不报告留存率。",
+        },
+        "virality_spread": {
+            "verdict": "UNPROVEN",
+            "note": "总阅读与订单阅读的差额含自然基线与口径时间差；未设干净停投窗口前不能判定扩散。",
+        },
+    }
+    if business_objective == "buy_delivery":
+        if met and reconciled["measurement"]["complete"]:
+            review["original_order"] = "ALLOW_ORIGINAL_ORDER_TO_CONTINUE"
+            review["decision_summary"] = "按阅读交付目标达到约定单价且未触上限，可让原订单继续交付；不代表应新开订单或广告带来自然增量。"
+        else:
+            review["original_order"] = "HOLD_OR_CHECK"
+            review["decision_summary"] = "交付单价未达标或口径未齐，不追加新预算，先核对交付。"
+    elif business_objective in ("long_term_readers", "virality_amplification"):
+        review["new_budget_recommendation_minor"] = 0
+        if business_objective == "virality_amplification" and orders_running is not False:
+            review["original_order"] = "LET_RUNNING_ORDERS_FINISH_THEN_OBSERVE"
+            review["checkpoints"] = ["all_orders_stopped", "post_stop_plus_6h", "post_stop_plus_24h"]
+            review["decision_summary"] = "当前目标是验证停投后传播；加单会继续推迟干净观察窗，建议新增预算 0 元并等原单结束后在 6h/24h 复查。"
+        else:
+            review["original_order"] = "HOLD_NEW_COMMITMENTS"
+            review["decision_summary"] = "长期读者/扩散目标不能凭阅读便宜判胜；新增预算 0 元，等待后续阅读或干净窗口证据。"
+    else:
+        review["original_order"] = "COMPARE_ATTRIBUTED_FOLLOW_CAP" if follow_cost is not None else "HOLD_OR_CHECK"
+        review["decision_summary"] = "按订单归因关注成本与约定上限比较，关注后续留存另行观察；复验不自动追加预算。"
+    return review
+
+
 def ingest_pilot_metrics_and_brief(
     store: PaceStore,
     *,
     rows: Sequence[Mapping[str, Any]],
     cumulative_spend_minor: Optional[int] = None,
+    account_id: Optional[str] = None,
+    project_id: Optional[str] = None,
+    plan_id: Optional[str] = None,
+    business_objective: Optional[str] = None,
+    orders_running: Optional[bool] = None,
     planned_budget_minor: Optional[int] = None,
     planned_duration_hours: Optional[float] = None,
     elapsed_hours: float = 24.0,
@@ -47,11 +108,14 @@ def ingest_pilot_metrics_and_brief(
     date_label: str = "",
 ) -> Dict[str, Any]:
     """Ingest daily WeChat metrics, run 3-tier reconciliation + diagnostic tree, and render DailyBrief."""
-    pilot = load_or_init_pilot(store)
-    plan_id = pilot["steps"]["4"].get("plan_id")
-    if not plan_id:
-        raise ValueError("no active Step 4 plan found; complete Steps 1-4 first")
-    plan = store.load_artifact("pilot", plan_id)
+    pilot = load_or_init_pilot(store, account_id=account_id, project_id=project_id)
+    active_plan_id = pilot["steps"]["4"].get("plan_id")
+    target_plan_id = plan_id or active_plan_id
+    if not target_plan_id:
+        target_plan_id = pilot["steps"]["4"].get("previous_plan_id")
+    if not target_plan_id:
+        raise ValueError("no active or historical Step 4 plan found; complete Steps 1-4 first")
+    plan = store.load_artifact("pilot", target_plan_id)
     # Do not infer a daily counterfactual by dividing article medians by seven.
     # The supported input here is interval data, not cumulative screenshots.
     arms = plan.get("arms") or []
@@ -95,6 +159,13 @@ def ingest_pilot_metrics_and_brief(
         gap = "累计支出小于本批已记录支出，请核对范围。"
     if not reconciled["measurement"]["spend_known"] or cumulative_spend_minor is None or cumulative_spend_minor < spend_minor:
         reconciled["measurement"]["balance_unknown"] = True
+    is_stale_plan = (
+        target_plan_id != active_plan_id
+        or plan.get("status") == "SUPERSEDED"
+        or int(plan.get("plan_version") or 1) != int(pilot.get("plan_version") or 1)
+    )
+    if is_stale_plan:
+        gap = "原方案版本已失效或已被替换，本次仅作历史回执核对，不生成新增预算承诺，也不覆盖现行决策。"
     winner_limit = (selected or {}).get("total_budget_minor")
     if winner_limit:
         if spend_minor >= winner_limit:
@@ -120,7 +191,7 @@ def ingest_pilot_metrics_and_brief(
         conversion_lag_hours=float(plan.get("conversion_lag_hours") or spec["default_lag_hours"]),
         platform_conversions=int(pt["platform_results"] or 0),
         verified_conversions=int(vt["verified_results"] or 0),
-        observation_only=metric in ("reads", "follows"),
+        observation_only=(metric in ("reads", "follows")) or is_stale_plan,
         review_gap=gap,
         min_reliable_results=int(spec["min_reliable_results"]),
         ctr=pt["ctr"],
@@ -140,11 +211,31 @@ def ingest_pilot_metrics_and_brief(
         yesterday_action_note=yesterday_action_note,
         date_label=date_label,
     )
-    pilot["steps"]["5"]["last_decision_id"] = decision["decision_id"]
-    pilot["steps"]["5"]["last_brief_id"] = brief["brief_id"]
-    pilot["steps"]["5"]["verdict"] = decision["verdict"]
-    store.save_artifact("pilot", pilot["pilot_id"], pilot)
-    return {"reconciled": reconciled, "decision": decision, "brief": brief}
+    objective_name = business_objective or ("buy_delivery" if plan["goal"] == "G1_READ" else "buy_followers")
+    obj_review = _objective_review(
+        business_objective=objective_name,
+        reconciled=reconciled,
+        target_cost_minor=int(plan["target_unit_cost_minor"]),
+        elapsed_hours=elapsed_hours,
+        orders_running=orders_running,
+    )
+    if is_stale_plan:
+        obj_review["new_budget_recommendation_minor"] = 0
+        obj_review["original_order"] = "STALE_PLAN_RECEIPT_ONLY"
+    decision["business_objective"] = objective_name
+    decision["objective_review"] = obj_review
+    store.save_artifact("decisions", decision["decision_id"], decision)
+    if not is_stale_plan:
+        pilot["steps"]["5"]["last_decision_id"] = decision["decision_id"]
+        pilot["steps"]["5"]["last_brief_id"] = brief["brief_id"]
+        pilot["steps"]["5"]["verdict"] = decision["verdict"]
+        store.save_artifact("pilot", pilot["pilot_id"], pilot)
+    else:
+        store.append_event("pilot.stale_result_recorded", {"plan_id": target_plan_id, "decision_id": decision["decision_id"]})
+    return {
+        "reconciled": reconciled, "decision": decision, "brief": brief,
+        "objective_review": obj_review, "stale_plan": is_stale_plan, "plan_id": target_plan_id,
+    }
 
 
 def sync_wechat_datacube_and_brief(
