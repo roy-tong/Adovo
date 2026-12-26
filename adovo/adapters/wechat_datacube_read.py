@@ -11,9 +11,7 @@ personal subscription accounts receive errcode 48001):
 - datacube/getarticletotal  (max span: 1 day; auto-iterated)
 - datacube/getarticlesummary (max span: 1 day; auto-iterated)
 
-Pairs cleanly with manual WeChat Bean (`wechat_bean`) spend exports to compute
-true net follower cost, spillover multiplier (`总增量 ÷ 归因阅读`), and hourly
-marginal share-rate decay (`Δ分享 ÷ Δ阅读`).
+Keep account observations separate from manual order-level spend and outcomes.
 """
 from __future__ import annotations
 
@@ -292,48 +290,16 @@ def merge_datacube_with_bean_spend(
     concurrent_orders: Optional[Sequence[Mapping[str, Any]]] = None,
     currency: str = "CNY",
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
-    """Join T+1 WeChat `datacube` organic+paid totals with manual WeChat Bean spend rows.
-
-    Returns (merged_rows, reconciled_metrics) carrying automatic `spillover_multiplier`
-    and hourly marginal share-rate decay diagnostics.
-    """
-    spend_by_date: Dict[str, Dict[str, int]] = {}
-    for sr in spend_rows or ():
-        d = str(sr.get("date") or "").strip()
-        slot = spend_by_date.setdefault(d, {"spend_minor": 0, "impressions": 0, "clicks": 0})
-        slot["spend_minor"] += int(sr.get("spend_minor") or 0)
-        slot["impressions"] += int(sr.get("impressions") or 0)
-        slot["clicks"] += int(sr.get("clicks") or sr.get("attributed_reads") or 0)
-
-    daily_totals = list(bundle.get("daily_totals") or [])
-    merged_rows: List[Dict[str, Any]] = []
-    total_reads_all = 0
-    for day in daily_totals:
-        d = str(day.get("date") or "")
-        sp = spend_by_date.get(d) or {"spend_minor": 0, "impressions": 0, "clicks": 0}
-        reads = int(day.get("reads") or 0)
-        total_reads_all += reads
-        merged_rows.append({
-            "date": d,
-            "spend_minor": sp["spend_minor"],
-            "impressions": sp["impressions"],
-            "clicks": sp["clicks"],
-            "reads": reads,
-            "shares": int(day.get("shares") or 0),
-            "follows": int(day.get("follows") or 0),
-            "unfollows": int(day.get("unfollows") or 0),
-        })
-
-    days_n = max(1, len(daily_totals))
-    total_inc_reads = max(0, total_reads_all - baseline_daily_reads * days_n) if baseline_daily_reads > 0 else total_reads_all
+    """Reconcile paid rows only. Account totals cannot be split between ad orders."""
+    merged_rows = []
+    for source in spend_rows:
+        row = dict(source)
+        for field in ("reads", "shares", "follows", "unfollows"):
+            attributed = source.get("attributed_" + field)
+            row[field] = attributed if attributed is not None else source.get(field)
+        merged_rows.append(row)
     reconciled = reconcile_wechat_metrics(
-        merged_rows,
-        goal=goal,
-        baseline_daily_reads=baseline_daily_reads,
-        baseline_daily_follows=baseline_daily_follows,
-        total_incremental_reads=total_inc_reads,
-        time_slices=bundle.get("time_slices") or None,
-        concurrent_orders=concurrent_orders,
-        currency=currency,
+        merged_rows, goal=goal, concurrent_orders=concurrent_orders, currency=currency,
     )
+    reconciled["observed_tier"]["account_daily_totals"] = list(bundle.get("daily_totals") or [])
     return merged_rows, reconciled

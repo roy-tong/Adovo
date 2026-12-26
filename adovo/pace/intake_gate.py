@@ -207,13 +207,16 @@ def _check_step_1(store: PaceStore, pilot: Dict[str, Any], payload: Mapping[str,
         elif expected_results < min_rel:
             test_mode = "single_article_screen"
             checks.append({"id": "S1-SAMPLE", "severity": "warning", "verdict": "PASS_WITH_GAP", "summary": "预计约 %d 个结果（低于统计可靠参考 %d 个），本轮自动收敛为「单篇/双臂初筛模式」" % (expected_results, min_rel)})
-        elif expected_results >= min_rel * 2:
+        elif min(total_minor, daily_minor * duration_days) // 10 >= min_rel * target_unit_minor:
             test_mode = "portfolio_85_10_5"
             checks.append({"id": "S1-SAMPLE", "severity": "ok", "verdict": "PASS", "summary": "预算充足（预计约 %d 个结果），可启用 85/10/5 稳态+探索+预留分桶" % expected_results})
-        else:
+        elif min(total_minor, daily_minor * duration_days) // 5 >= min_rel * target_unit_minor:
             test_mode = "ab_controlled_test"
             checks.append({"id": "S1-SAMPLE", "severity": "ok", "verdict": "PASS", "summary": "预算可支持对照实验（预计约 %d 个结果），启用 80/20 主推+对照分桶" % expected_results})
 
+        else:
+            checks.append({"id": "S1-SAMPLE", "severity": "warning", "verdict": "PASS_WITH_GAP",
+                           "summary": "拆分后探索组预计样本不足，保留单篇初筛。"})
     object_type = str(payload.get("object_type") or "content_article").strip().lower()
     if object_type not in SUPPORTED_OBJECT_TYPES:
         object_type = "content_article"
@@ -522,6 +525,16 @@ def generate_pilot_plan(store: PaceStore) -> Dict[str, Any]:
     )
     winner = ranked[0]
     runner_up = ranked[1] if len(ranked) > 1 else None
+    # Recheck candidate identity and feasibility for plans created before this change.
+    if explore_minor and (not runner_up or not winner.get("url") or not runner_up.get("url")
+                          or winner["url"] == runner_up["url"]
+                          or winner["title"] == runner_up["title"]
+                          or min(steady_minor, explore_minor) < int(spec["min_reliable_results"]) * target_unit_minor
+                          or steady_minor + explore_minor > daily_cap_minor * duration_days):
+        reserve_minor += explore_minor
+        explore_minor = 0
+    if not explore_minor:
+        runner_up = None
     stop_loss_minor = min(daily_cap_minor, max(target_unit_minor * 2, steady_minor // 3))
 
     arms: List[Dict[str, Any]] = [
@@ -597,7 +610,7 @@ def generate_pilot_plan(store: PaceStore) -> Dict[str, Any]:
         },
         "experiment_five_questions": {
             "why": "在真实受众中验证内容能否用可控成本拿到「%s」" % spec["label"],
-            "what_to_test": "主推《%s》%s" % (winner["title"], (" vs 对照《%s》" % runner_up["title"]) if runner_up else "与标题钩子对照"),
+            "what_to_test": "主推《%s》%s" % (winner["title"], (" vs 对照《%s》" % runner_up["title"]) if runner_up else "（单篇初筛）"),
             "max_spend_display": "%.2f %s（机动预留 %.2f %s 冻结）" % (active_budget / 100.0, currency, reserve_minor / 100.0, currency),
             "success_failure_criteria": "赢：净单价 ≤ %.2f %s 且留存合格；输：触发 %.2f %s 止损无有效结果；未满观察窗：尚不能判断" % (target_unit_minor / 100.0, currency, stop_loss_minor / 100.0, currency),
             "next_action_rule": "赢则单次 +20%~25% 小步扩量；输则停止并生成新标题/开头 Brief；不确定则继续观察或停测复盘。",
@@ -618,6 +631,9 @@ def generate_pilot_plan(store: PaceStore) -> Dict[str, Any]:
         "approved_at": None,
         "created_at": utc_now_iso(),
     }
+    if goal in ("G1_READ", "G2_FOLLOWER"):
+        plan_body["experiment_five_questions"]["next_action_rule"] = "报表达标只进入独立复验，未核验增量不加量。"
+        plan_body["hard_rules"]["scale_up"] = "报表数据不触发加量，重新核验并独立授权。"
     plan_body["plan_sha256"] = canonical_sha256({k: v for k, v in plan_body.items() if k not in ("approved_by", "approved_at", "status")})
     operator_card = generate_wechat_operator_card(plan_body)
     plan_body["operator_card_id"] = operator_card["card_id"]

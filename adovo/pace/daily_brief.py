@@ -17,6 +17,7 @@ ACTION_LABELS_ZH = {
     "RECONCILE_INFLATION": "核验水分，按净结果重算",
     "ROTATE_CREATIVE": "切换新标题/封面（已生成改写 Brief）",
     "FIX_LANDING_OR_CONVERSION": "优化开头/欢迎语/承接页",
+    "REVIEW_FOR_RETEST": "列为复验候选（不加量）",
     "SCALE_STEP": "小步加量（+20%~25%）",
 }
 
@@ -47,7 +48,7 @@ def generate_daily_brief(
     requires_boss = bool(decision.get("requires_boss_decision"))
 
     unit_text = ("%.2f %s" % (verified_unit_minor / 100.0, curr)) if verified_unit_minor is not None else "暂无净结果"
-    status_tag = "达标" if (verified_unit_minor is not None and verified_unit_minor <= target_cost_minor) else ("待观察" if verified_unit_minor is None else "超标")
+    status_tag = "达标" if (verified_unit_minor is not None and today_spend_minor <= target_cost_minor * verified_results) else ("待观察" if verified_unit_minor is None else "超标")
     boss_action = (
         "请处理：%s" % (decision.get("reasons") or ["查看详情并确认"])[0]
         if requires_boss
@@ -68,6 +69,13 @@ def generate_daily_brief(
         target_cost_minor / 100.0, curr, status_tag,
         pending_note,
     )
+    if (reconciled.get("measurement") or {}).get("balance_unknown"):
+        budget_line = "已记录消耗 %.2f %s｜累计与余额待核对" % (today_spend_minor / 100.0, curr)
+    if (reconciled.get("measurement") or {}).get("kind") == "descriptive":
+        shown = pt.get("platform_results") if reconciled["measurement"].get("complete", True) else None
+        display = "待回传" if shown is None else str(shown)
+        price = "%.4f %s" % (today_spend_minor / (100 * shown), curr) if shown else "暂不可算"
+        result_line = "报表结果 %s｜报表单价 %s｜真实增量未知" % (display, price)
     reason_summary = "；".join(str(x) for x in (decision.get("reasons") or []))
     action_line = "昨日：%s｜今日决策：%s（%s）" % (yesterday_action_note, action_zh, reason_summary)
     next_line = "下次复查：%s｜回退条件：%s" % (decision.get("next_review_window", "24 小时后"), decision.get("rollback_condition", "触及止损线自动停投"))
@@ -75,7 +83,7 @@ def generate_daily_brief(
     markdown = "\n".join([
         "### Adovo 每日决策单%s" % ("（%s）" % date_label if date_label else ""),
         "- **花了多少 / 还剩多少**：%s" % budget_line,
-        "- **拿到什么真实结果**：%s" % result_line,
+        "- **本期结果与口径**：%s" % result_line,
         "- **做了什么 / 为何做**：%s" % action_line,
         "- **下次复查与回退线**：%s" % next_line,
         "- **需要老板决定什么**：**%s**" % boss_action,

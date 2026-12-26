@@ -52,18 +52,35 @@ def ingest_pilot_metrics_and_brief(
     if not plan_id:
         raise ValueError("no active Step 4 plan found; complete Steps 1-4 first")
     plan = store.load_artifact("pilot", plan_id)
-    s2 = pilot["steps"]["2"]["submission"] or {}
-    bl = s2.get("baseline") or {}
-    med_reads = float(bl.get("median_reads") or 0)
-    rtf = float(bl.get("read_to_follow_rate") or 0)
-    est_daily_reads = int(round(med_reads / 7.0)) if med_reads > 0 else 0
-    est_daily_follows = int(round(est_daily_reads * rtf)) if (est_daily_reads > 0 and rtf > 0) else 0
-
+    # Do not infer a daily counterfactual by dividing article medians by seven.
+    # The supported input here is interval data, not cumulative screenshots.
+    arms = plan.get("arms") or []
+    aliases = {}
+    for arm in arms:
+        for label in (arm["arm_id"], arm.get("article_title")):
+            if label:
+                aliases.setdefault(label, set()).add(arm["arm_id"])
+    ids = set()
+    for row in rows:
+        label = str(row.get("arm_id") or "").strip()
+        if label in ("", "main") and len(arms) == 1:
+            ids.add(arms[0]["arm_id"])
+        else:
+            ids.update(aliases.get(label, {"__unknown__"}))
+    selected = next((a for a in arms if {a["arm_id"]} == ids), None)
+    gap = "" if selected else "分组不唯一或缺少标识，冻结加量，按组分别导入并核对计划累计消耗。"
+    metric = {"G1_READ": "reads", "G2_FOLLOWER": "follows",
+              "G3_LEAD": "leads", "G4_SALE": "orders"}[plan["goal"]]
+    if any(r.get(metric) is None or r.get("spend_minor") is None for r in rows):
+        gap = gap or "费用或目标结果缺失，等待订单回传，不将缺失解释为零。"
+    if any(r.get("scope") in ("account", "organic", "article_total")
+           or r.get("reading_mode") == "cumulative" for r in rows):
+        gap = "请先分离账号总量或将累计记录转为订单区间数据，不能直接评估。"
+    if len(arms) > 1 and cumulative_spend_minor is None:
+        gap = gap or "多组计划需要全计划累计开支，已暂停新增预算建议。"
     reconciled = reconcile_wechat_metrics(
         rows,
         goal=plan["goal"],
-        baseline_daily_reads=est_daily_reads,
-        baseline_daily_follows=est_daily_follows,
         total_incremental_reads=total_incremental_reads,
         time_slices=time_slices,
         concurrent_orders=concurrent_orders,
@@ -73,9 +90,17 @@ def ingest_pilot_metrics_and_brief(
     ot = reconciled["observed_tier"]
     vt = reconciled["verified_tier"]
     spend_minor = int(pt["spend_minor"])
-    cum_spend = spend_minor if cumulative_spend_minor is None else int(cumulative_spend_minor)
+    cum_spend = max(spend_minor, int(cumulative_spend_minor or 0))
+    if cumulative_spend_minor is not None and cumulative_spend_minor < spend_minor:
+        gap = "累计支出小于本批已记录支出，请核对范围。"
+    if not reconciled["measurement"]["spend_known"] or cumulative_spend_minor is None or cumulative_spend_minor < spend_minor:
+        reconciled["measurement"]["balance_unknown"] = True
+    winner_limit = (selected or {}).get("total_budget_minor")
+    if winner_limit:
+        if spend_minor >= winner_limit:
+            gap = "已达到单组预算上限，停止该组并核对全计划余额。"
     spec = WECHAT_GOAL_SPECS[plan["goal"]]
-    winner_arm = (plan.get("arms") or [{}])[0]
+    winner_arm = selected or {"arm_id": "unresolved"}
 
     decision = evaluate_decision(
         store,
@@ -87,16 +112,18 @@ def ingest_pilot_metrics_and_brief(
         spend_minor=spend_minor,
         cumulative_spend_minor=cum_spend,
         budget_cap_minor=int(plan["total_budget_minor"]),
-        stop_loss_minor=int(plan["stop_loss_minor"]),
+        stop_loss_minor=int(winner_arm.get("stop_loss_minor", plan["stop_loss_minor"])),
         target_unit_cost_minor=int(plan["target_unit_cost_minor"]),
         planned_budget_minor=planned_budget_minor if planned_budget_minor is not None else int(plan["daily_cap_minor"]),
         planned_duration_hours=planned_duration_hours if planned_duration_hours is not None else 24.0,
         elapsed_hours=elapsed_hours,
         conversion_lag_hours=float(plan.get("conversion_lag_hours") or spec["default_lag_hours"]),
-        platform_conversions=int(pt["platform_results"]),
-        verified_conversions=int(vt["verified_results"]),
+        platform_conversions=int(pt["platform_results"] or 0),
+        verified_conversions=int(vt["verified_results"] or 0),
+        observation_only=metric in ("reads", "follows"),
+        review_gap=gap,
         min_reliable_results=int(spec["min_reliable_results"]),
-        ctr=float(pt["ctr"]),
+        ctr=pt["ctr"],
         cvr=float(ot["cvr"]),
         unfollow_rate=float(ot["unfollow_rate"]),
         link_http_status=link_http_status,
@@ -144,30 +171,23 @@ def sync_wechat_datacube_and_brief(
     plan_id = pilot["steps"]["4"].get("plan_id")
     if not plan_id:
         return {"bundle": bundle, "merged_rows": [], "reconciled": None, "decision": None, "brief": None}
-    s2 = pilot["steps"]["2"]["submission"] or {}
-    bl = s2.get("baseline") or {}
-    med_reads = float(bl.get("median_reads") or 0)
-    rtf = float(bl.get("read_to_follow_rate") or 0)
-    est_daily_reads = int(round(med_reads / 7.0)) if med_reads > 0 else 0
-    est_daily_follows = int(round(est_daily_reads * rtf)) if (est_daily_reads > 0 and rtf > 0) else 0
     plan = store.load_artifact("pilot", plan_id)
     merged_rows, _ = merge_datacube_with_bean_spend(
         bundle,
         spend_rows=spend_rows,
         goal=plan["goal"],
-        baseline_daily_reads=est_daily_reads,
-        baseline_daily_follows=est_daily_follows,
         concurrent_orders=concurrent_orders,
         currency=plan["currency"],
     )
     res = ingest_pilot_metrics_and_brief(
         store,
         rows=merged_rows,
-        time_slices=bundle.get("time_slices") or None,
+        time_slices=None,  # account-wide slices do not belong to the paid arm
         concurrent_orders=concurrent_orders,
-        total_incremental_reads=max(0, sum(int(r["reads"]) for r in merged_rows) - est_daily_reads * max(1, len(merged_rows))) if est_daily_reads > 0 else None,
+        total_incremental_reads=None,
         date_label="%s~%s" % (begin_date, end_date),
     )
+    res["reconciled"]["observed_tier"]["account_daily_totals"] = list(bundle.get("daily_totals") or [])
     res["bundle"] = bundle
     res["merged_rows"] = merged_rows
     return res
