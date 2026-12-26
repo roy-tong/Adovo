@@ -168,7 +168,7 @@ ALL_MCP_TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "adovo_plan_experiment",
-        "description": "Read channel playbooks, build strategies, run capability/scenario/golden ops, or compile an ExperimentPlan IR.",
+        "description": "Read channel playbooks, build strategies, resume cross-session delegation (op=review), or compile an ExperimentPlan IR.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -215,7 +215,7 @@ ALL_MCP_TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "adovo_reconcile",
-        "description": "Reconcile 3-tier ledgers or run outcomes, strategy learning, lead funnel, attribution, incrementality and marginal rebalance ops.",
+        "description": "Reconcile 3-tier ledgers or run order-window observation (op=observe), outcomes, strategy learning, incrementality and marginal rebalance ops.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -235,7 +235,7 @@ ALL_MCP_TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "adovo_export_family",
-        "description": "Export family deliverables or run native packs, execution receipts, rights, connector smoke and L3 protocol ops.",
+        "description": "Export family deliverables, retract feedback (op=feedback_retract), run action_state/custody_drill, or run pack/rights/L3 ops.",
         "inputSchema": {
             "type": "object",
             "properties": {

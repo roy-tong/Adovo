@@ -73,8 +73,10 @@ class TestV2PilotWorkflow(unittest.TestCase):
         self.assertEqual(30000, rows[0]["spend_minor"])
         rec = reconcile_wechat_metrics(rows, goal="G2_FOLLOWER", baseline_daily_follows=10, currency="CNY")
         self.assertEqual(80, rec["platform_tier"]["platform_results"])
-        self.assertEqual(62, rec["verified_tier"]["verified_results"])  # 80 - 8 - 10
-        self.assertEqual(484, rec["verified_tier"]["verified_unit_cost_minor"])
+        self.assertEqual("descriptive", rec["measurement"]["kind"])
+        self.assertIsNone(rec["verified_tier"]["verified_results"])
+        self.assertIsNone(rec["verified_tier"]["verified_unit_cost_minor"])
+        self.assertEqual(62, rec["measurement"]["baseline_difference"])
 
     def test_five_step_boss_walkthrough_gating_and_memory(self) -> None:
         # Cannot jump directly to Step 2 before Step 1 passes
@@ -327,14 +329,21 @@ class TestV2PilotWorkflow(unittest.TestCase):
         self.assertTrue(dyn["concurrent_order_cannibalization"]["detected"])
         self.assertEqual(1, len(dyn["concurrent_order_cannibalization"]["pairs"]))
 
-        # Also verify reconcile_wechat_metrics carries boost_dynamics
+        # Clicks alone are not attributed reads; explicit attributed_reads enables descriptive spillover.
         rec = reconcile_wechat_metrics(
             [{"spend_minor": 6000, "impressions": 15000, "clicks": 1000, "reads": 1000, "shares": 50}],
             goal="G1_READ",
             total_incremental_reads=1500,
             currency="CNY",
         )
-        self.assertEqual(1.5, rec["boost_dynamics"]["spillover_multiplier"])
+        self.assertIsNone(rec["boost_dynamics"]["spillover_multiplier"])
+        rec_explicit = reconcile_wechat_metrics(
+            [{"spend_minor": 6000, "impressions": 15000, "clicks": 1000, "reads": 1000, "attributed_reads": 1000, "shares": 50}],
+            goal="G1_READ",
+            total_incremental_reads=1500,
+            currency="CNY",
+        )
+        self.assertEqual(1.5, rec_explicit["boost_dynamics"]["spillover_multiplier"])
 
         # 4. Explore audience mode in IntakeGate allows personal accounts in exploration
         s1_explore = submit_pilot_step(

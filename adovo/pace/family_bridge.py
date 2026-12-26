@@ -7,6 +7,7 @@ import re
 from typing import Any, Dict, List, Optional
 
 from ..schemas import (
+    canonical_sha256,
     FAMILY_SCHEMA_CAPABILITY_USAGE,
     FAMILY_SCHEMA_EXECUTION_USAGE,
     FAMILY_SCHEMA_TASK_RESULT,
@@ -130,30 +131,59 @@ def export_diagnostic_feedback(
     min_poas = float(mandate["targets"]["min_poas_x100"]) / 100.0
 
     signals: List[Dict[str, Any]] = []
+    ledger_sha = canonical_sha256(ledger)
     for row in ledger["rows"]:
         if row["pain_node_id"] == "unattributed":
             continue
         t1 = row["tier1_platform"]
         t2 = row["tier2_observed"]
         t3 = row["tier3_verified"]
+        spend = int(t1["spend_minor"])
         clicks = int(t1["clicks"])
         impressions = int(t1["impressions"])
         ctr = (clicks / float(impressions)) if impressions > 0 else 0.0
         cac = t3["verified_nc_cac_minor"]
         poas = t3["verified_poas"]
+        export_policy = "conditional_recommendation"
+        legacy_action_suppressed = False
+        decision_scope = "Mature verified cohort in this channel, creative and attribution window only."
 
-        if cac is not None and poas is not None and cac <= target_cac and poas >= min_poas:
+        if spend <= 0:
+            classification = "INSUFFICIENT_SIGNAL"
+            export_policy = "observation_only"
+            legacy_action_suppressed = True
+            decision_scope = "Zero or negative recorded spend; cannot support pain falsification or validation."
+            askovo_action = "Observation only: zero paid spend recorded for pain_node_id=%s; treat as untested, not as counter-evidence." % row["pain_node_id"]
+            folovo_growovo_action = "No angle retirement or content penalty; inspect delivery, review status and tracking first."
+        elif t3.get("cohort_state", "MATURED") != "MATURED" or ledger.get("cohort_state") == "MATURING":
+            classification = "MATURING_OBSERVE"
+            export_policy = "observation_only"
+            legacy_action_suppressed = True
+            decision_scope = "Cohort still maturing (refunds/returns/LTV unsettled); no winner or falsification claim."
+            askovo_action = "Observation only: cohort for pain_node_id=%s is still maturing; defer demand conclusion until settlement window closes." % row["pain_node_id"]
+            folovo_growovo_action = "Hold scale/retire decisions until cohort maturation completes."
+        elif impressions <= 0:
+            classification = "INSUFFICIENT_SIGNAL"
+            export_policy = "observation_only"
+            legacy_action_suppressed = True
+            decision_scope = "Spend exists but impression denominator is missing; CTR and exposure-based claims unproven."
+            askovo_action = "Observation only: missing impressions denominator for pain_node_id=%s; do not infer falsification or winner." % row["pain_node_id"]
+            folovo_growovo_action = "Collect full platform exposure metrics before judging creative or angle."
+        elif cac is not None and poas is not None and cac <= target_cac and poas >= min_poas and int(t3["verified_new_customers"]) > 0:
             classification = "SCALE_WINNER"
-            askovo_action = "Promote pain_node_id=%s commercial evidence to observed paid conversion; prioritize product roadmap." % row["pain_node_id"]
-            folovo_growovo_action = "Compile comparison SEO/GEO page in Folovo and syndicate winning pain hook to Growovo community/outbound."
+            askovo_action = "Observed paid conversion support for pain_node_id=%s within this channel/creative/attribution window; combine with other research evidence." % row["pain_node_id"]
+            folovo_growovo_action = "Conditional candidate: compile comparison page in Folovo and test hook with Growovo within independently authorized budget."
         elif ctr >= 0.015 and (t3["verified_new_customers"] == 0 or (poas is not None and poas < min_poas)):
             classification = "STOREFRONT_CHECKOUT_BOTTLENECK"
             askovo_action = "High ad CTR (%.2f%%) but weak net checkout conversion; run Askovo PDP/checkout friction & pricing validation." % (ctr * 100.0)
-            folovo_growovo_action = "Rewrite storefront PDP hero & shipping/trust block in Folovo before spending more media budget."
+            folovo_growovo_action = "Conditional candidate: review storefront PDP hero & shipping/trust block in Folovo before spending more media budget."
         else:
-            classification = "PAIN_FALSIFIED"
-            askovo_action = "Low hook engagement (CTR %.2f%%) and poor unit economics; record counter-evidence on pain_node_id=%s." % (ctr * 100.0, row["pain_node_id"])
-            folovo_growovo_action = "Retire angle from paid rotation and outbound templates."
+            classification = "PAIN_COUNTER_EVIDENCE_CANDIDATE"
+            export_policy = "observation_only"
+            legacy_action_suppressed = True
+            decision_scope = "Counter-evidence candidate for Askovo review only;Creative, audience, pricing or landing page can all explain weak results; pain not falsified directly."
+            askovo_action = "Counter-evidence candidate (not research truth): CTR %.2f%% and unit economics below target on pain_node_id=%s; review alongside creative/audience/price context." % (ctr * 100.0, row["pain_node_id"])
+            folovo_growovo_action = "Review creative hook and landing fit in Folovo; do not auto-blacklist topic from paid or organic rotation."
 
         signals.append(
             {
@@ -161,11 +191,17 @@ def export_diagnostic_feedback(
                 "arm_id": row["arm_id"],
                 "channel": row["channel"],
                 "classification": classification,
-                "observed_ctr": round(ctr, 4),
+                "observed_ctr": round(ctr, 4) if impressions > 0 else None,
                 "add_to_cart": t2["add_to_cart"],
                 "verified_new_customers": t3["verified_new_customers"],
                 "verified_nc_cac_minor": cac,
                 "verified_poas": poas,
+                "signal_strength": "OBSERVATION_ONLY" if export_policy == "observation_only" else "MATURE_VERIFIED",
+                "decision_scope": decision_scope,
+                "export_policy": export_policy,
+                "legacy_action_suppressed": legacy_action_suppressed,
+                "source_ledger_id": ledger_id,
+                "source_ledger_sha256": ledger_sha,
                 "askovo_recommendation": askovo_action,
                 "folovo_growovo_recommendation": folovo_growovo_action,
             }
@@ -178,6 +214,8 @@ def export_diagnostic_feedback(
         "ledger_id": ledger_id,
         "plan_id": ledger["plan_id"],
         "cohort_state": ledger["cohort_state"],
+        "ledger_sha256": ledger_sha,
+        "status": "ACTIVE",
         "signals": signals,
         "created_at": utc_now_iso(),
     }
@@ -367,3 +405,30 @@ def project_family_task_surfaces(store: PaceStore, *, task_id: str = "task_adovo
         "resume_ref": "workspace.json",
     }
     return {"task_state": task_state, "task_result": task_result}
+
+
+def retract_diagnostic_feedback(
+    store: PaceStore,
+    *,
+    feedback_id: str,
+    reason: str,
+    replacement_feedback_id: Optional[str] = None,
+    corrected_ledger_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Retract a previously exported feedback record so downstream consumers stop citing stale claims."""
+    doc = store.load_artifact("exports", feedback_id)
+    now = utc_now_iso()
+    doc["status"] = "RETRACTED"
+    doc["retracted_at"] = now
+    doc["retraction_reason"] = str(reason)
+    if replacement_feedback_id:
+        doc["replacement_feedback_id"] = replacement_feedback_id
+    doc["export_policy"] = "retracted_do_not_consume"
+    store.save_artifact("exports", feedback_id, doc)
+    event = {
+        "feedback_id": feedback_id, "action": "RETRACTED", "reason": str(reason),
+        "replacement_feedback_id": replacement_feedback_id,
+        "corrected_ledger_id": corrected_ledger_id, "at": now,
+    }
+    store.append_event("family.feedback_retracted", event)
+    return {"retraction": event, "feedback": doc}

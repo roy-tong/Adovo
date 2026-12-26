@@ -236,7 +236,7 @@ class CrossBorderAdaptersAndGatesTest(unittest.TestCase):
         self.assertEqual("failed", staged["receipts"][0]["state"])
         self.assertTrue(any("PAUSED" in d for d in staged["receipts"][0]["readback_drift"]))
 
-    def test_maturing_cohort_and_pain_falsified_feedback(self) -> None:
+    def test_maturing_cohort_and_observation_only_feedback(self) -> None:
         self._sign_mandate()
         proj = self._seed_projection()
         plan = compile_experiment_plan(
@@ -282,7 +282,9 @@ class CrossBorderAdaptersAndGatesTest(unittest.TestCase):
         self.assertEqual("MATURING", ledger["cohort_state"])
         self.assertEqual("maturing", self.store.read_state()["lifecycle"])
         fb = export_diagnostic_feedback(self.store, ledger_id=ledger["ledger_id"])
-        self.assertEqual("PAIN_FALSIFIED", fb["signals"][0]["classification"])
+        self.assertEqual("MATURING_OBSERVE", fb["signals"][0]["classification"])
+        self.assertEqual("observation_only", fb["signals"][0]["export_policy"])
+        self.assertTrue(fb["signals"][0]["legacy_action_suppressed"])
 
     def test_cli_step_by_step_workflow(self) -> None:
         work = self.ws / "cli_flow"

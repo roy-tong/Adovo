@@ -17,6 +17,15 @@ from .pace.golden_replay import run_golden_replay
 from .pace.incrementality_design import create_incrementality_design, evaluate_incrementality_design
 from .pace.l3_acceptance import attach_l3_evidence, create_l3_pilot_protocol, evaluate_l3_pilot, export_l3_protocol_bundle, issue_l3_review_token
 from .pace.marginal_rebalance import compute_marginal_rebalance
+from .pace.continuation import (
+    close_delegation_review,
+    ingest_delegation_observation,
+    record_delegation_action,
+    resume_delegation,
+)
+from .pace.custody_drill import run_limited_custody_drill
+from .pace.family_bridge import retract_diagnostic_feedback
+from .pace.order_snapshots import compute_order_window
 from .pace.outcomes import ingest_outcome_bundle
 from .pace.strategy_governance import (
     list_strategy_versions, save_strategy_revision, source_review_report, supersede_or_retire_strategy,
@@ -28,8 +37,9 @@ READ_OPS = ("channel_capabilities", "golden_replay")
 PLAN_OPS = ("channel_capabilities", "scenarios", "golden_replay", "strategy_versions")
 RECONCILE_OPS = ("outcomes", "strategy_learning", "strategy_channel_factors", "creative_baseline", "lead_funnel", "incrementality_design", "incrementality_eval", "marginal_rebalance")
 EXPORT_OPS = ("native_pack", "execution_receipt", "rights_register", "rights_evaluate", "rights_fees", "connector_smoke", "l3_protocol", "l3_evidence", "l3_eval", "l3_export")
-MISC_OPS = ("strategy_version", "strategy_retire", "source_review_live", "attribution_profile", "canary", "l3_token")
-ALL_OPS = tuple(dict.fromkeys(PLAN_OPS + RECONCILE_OPS + EXPORT_OPS + MISC_OPS))
+CONTINUATION_OPS = ("review", "observe", "close", "delegation_resume", "delegation_observe", "delegation_close", "action_state", "order_window")
+MISC_OPS = ("strategy_version", "strategy_retire", "source_review_live", "attribution_profile", "canary", "l3_token", "feedback_retract", "custody_drill")
+ALL_OPS = tuple(dict.fromkeys(PLAN_OPS + RECONCILE_OPS + EXPORT_OPS + CONTINUATION_OPS + MISC_OPS))
 
 
 def _stored_rights(store: PaceStore) -> list[Dict[str, Any]]:
@@ -106,4 +116,18 @@ def execute_operation(store: PaceStore, op: str, payload: Mapping[str, Any]) -> 
         return evaluate_l3_pilot(store, via_mcp=via_mcp, **args)
     if op == "l3_export":
         return export_l3_protocol_bundle(store, via_mcp=via_mcp, **args)
+    if op in ("review", "delegation_resume"):
+        return resume_delegation(store, **args)
+    if op in ("observe", "delegation_observe"):
+        return ingest_delegation_observation(store, **args)
+    if op in ("close", "delegation_close"):
+        return close_delegation_review(store, **args)
+    if op == "action_state":
+        return record_delegation_action(store, **args)
+    if op == "order_window":
+        return compute_order_window(store, **args)
+    if op == "feedback_retract":
+        return retract_diagnostic_feedback(store, **args)
+    if op == "custody_drill":
+        return run_limited_custody_drill(store, **args)
     raise ValueError("unknown Adovo extended op %r (allowed: %s)" % (op, ", ".join(ALL_OPS)))

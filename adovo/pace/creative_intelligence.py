@@ -541,11 +541,10 @@ def diagnose_creative_funnel(
     outcome_tag = "neutral"
 
     if spend_ratio is not None and elapsed_hours >= 6.0 and spend_ratio < 0.15:
-        bottleneck = "DISTRIBUTION_THROTTLED"
-        action = "RECORD_THROTTLE_AND_REFRAME"
-        verdict = "PASS_WITH_GAP"
-        reason = "运行 %.1fh 仅消耗 %.1f%% 预算，疑似语境级隐性限流/卡量；请排查敏感主语与人群匹配，勿盲目加价。" % (elapsed_hours, spend_ratio * 100.0)
-        outcome_tag = "throttled"
+        bottleneck = "LOW_DELIVERY_UNEXPLAINED"
+        action = "CHECK_UNDER_DELIVERY"
+        verdict = "UNPROVEN"
+        reason = "运行 %.1fh 消耗 %.1f%%，请核对计划时长、状态、回传与定向，暂不判定原因。" % (elapsed_hours, spend_ratio * 100)
     elif norm_plat == "short_video":
         if baseline_hook_rate and hook_rate is not None and baseline_hook_rate > 0 and (baseline_hook_rate - hook_rate) / baseline_hook_rate >= 0.20:
             bottleneck = "EARLY_HOOK_FATIGUE"
@@ -653,7 +652,7 @@ def diagnose_creative_funnel(
         "created_at": utc_now_iso(),
     }
     store.save_artifact("decisions", diag_id, doc)
-    if record_to_memory and creative_dna:
+    if record_to_memory and creative_dna and bottleneck != "LOW_DELIVERY_UNEXPLAINED":
         record_creative_dna_outcome(
             store,
             account_id=account_id,

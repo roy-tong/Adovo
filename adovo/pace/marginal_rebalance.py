@@ -22,11 +22,42 @@ def _marginal_economics(points: Sequence[Mapping[str, Any]]) -> tuple[float, Opt
     return round(dp / float(ds), 3), int(round(ds / float(dc))) if dc > 0 else None
 
 
+def _net_unsettled_commitments(
+    reservations: Sequence[Mapping[str, Any]],
+    receipts: Sequence[Mapping[str, Any]],
+) -> Dict[str, int]:
+    """Count unsettled reservations once, and settled receipts once when not already in current_daily."""
+    settled_res_ids = {str(r.get("reservation_id")) for r in receipts if r.get("reservation_id")}
+    receipt_ids = set()
+    settled_spend = 0
+    for r in receipts:
+        rid = str(r.get("receipt_id") or r.get("idempotency_key") or "")
+        if rid and rid in receipt_ids:
+            continue
+        receipt_ids.add(rid)
+        settled_spend += require_minor_int(int(r.get("spend_minor") or r.get("amount_minor") or 0), "receipt.spend_minor")
+    reserved_total = 0
+    seen_res = set()
+    for r in reservations:
+        key = str(r.get("reservation_id") or r.get("idempotency_key") or "")
+        if key and key in seen_res:
+            continue
+        seen_res.add(key)
+        if key and key in settled_res_ids:
+            continue
+        if str(r.get("status") or "OPEN").upper() in ("RELEASED", "CANCELLED", "SETTLED"):
+            continue
+        reserved_total += require_minor_int(int(r.get("amount_minor") or r.get("daily_budget_minor") or 0), "reservation.amount_minor")
+    return {"active_reserved_minor": reserved_total, "settled_receipt_spend_minor": settled_spend}
+
+
 def compute_marginal_rebalance(
     store: PaceStore,
     *,
     channel_performance: Sequence[Mapping[str, Any]],
     mandate_id: Optional[str] = None,
+    reservations: Sequence[Mapping[str, Any]] = (),
+    receipts: Sequence[Mapping[str, Any]] = (),
 ) -> Dict[str, Any]:
     mandate = load_mandate_for_planning(store, mandate_id)
     curr = assert_same_currency(
@@ -119,13 +150,28 @@ def compute_marginal_rebalance(
             p["proposed_daily_minor"] -= cut
             p["delta_minor"] -= cut
             overflow -= cut
+    current_total = sum(r["cur"] for r in prepared)
+    extra = _net_unsettled_commitments(reservations, receipts)
+    committed_total = current_total + extra["active_reserved_minor"]
     total = sum(p["proposed_daily_minor"] for p in proposals)
+    overcommitment_gap = max(0, committed_total - cap)
+    new_allowance = max(0, cap - committed_total)
+    overcommitted = overcommitment_gap > 0
+    status = "OVERCOMMITTED_REQUIRES_REVIEW" if overcommitted else "PENDING_HUMAN_APPROVAL"
     rebalance_id = make_id("rbl")
     doc = {
         "schema": SCHEMA_REBALANCE_PLAN, "rebalance_id": rebalance_id, "mandate_id": mandate["mandate_id"],
-        "currency": curr, "status": "PENDING_HUMAN_APPROVAL", "method": "marginal_verified_profit",
-        "current_total_daily_minor": sum(r["cur"] for r in prepared), "proposed_total_daily_minor": total,
+        "currency": curr, "status": status, "method": "marginal_verified_profit",
+        "current_total_daily_minor": current_total, "proposed_total_daily_minor": total,
         "daily_account_cap_minor": cap, "proposals": proposals, "created_at": utc_now_iso(),
+        "preexisting_overcommitment": overcommitted,
+        "overcommitment_gap_minor": overcommitment_gap,
+        "committed_total_including_reservations_minor": committed_total,
+        "new_commitment_allowance_minor": 0 if overcommitted else new_allowance,
+        "active_reserved_minor": extra["active_reserved_minor"],
+        "settled_receipt_spend_minor": extra["settled_receipt_spend_minor"],
+        "reservation_policy": "Unsettled reservations counted once and released upon matching receipt; receipts deduplicated by receipt_id.",
+        "approval_blocked_reason": ("Pre-existing commitments exceed daily mandate cap by %d minor units; freeze new commitments and require explicit trim review." % overcommitment_gap) if overcommitted else "",
     }
     store.save_artifact("exports", rebalance_id, doc)
     store.append_event("rebalance.marginal_proposed", {"rebalance_id": rebalance_id, "proposed_total_daily_minor": total})

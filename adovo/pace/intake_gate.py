@@ -29,9 +29,15 @@ from ..schemas import (
 from ..store import PaceStore
 from ..verdicts import aggregate_from_items, is_passing
 from .account_memory import load_or_init_account_memory, summarize_memory_for_plan, update_account_memory
+from .pilot_registry import (
+    BUDGET_REVISION_FIELDS,
+    PILOT_STATE_ID,
+    load_or_init_project_pilot,
+    save_project_pilot,
+    supersede_plan_if_active,
+)
 from .creative_intelligence import DNA_AXES, check_creative_dna_diversity, validate_and_store_creative_review
 
-PILOT_STATE_ID = "current_pilot"
 PILOT_CONFIRM_PHRASE = "APPROVE_ADOVO_PILOT"
 
 STEP_TITLES = {
@@ -51,37 +57,12 @@ STEP_PROMPTS = {
 }
 
 
-def load_or_init_pilot(store: PaceStore, *, account_id: str = "default") -> Dict[str, Any]:
-    try:
-        return store.load_artifact("pilot", PILOT_STATE_ID)
-    except FileNotFoundError:
-        pass
-    now = utc_now_iso()
-    doc: Dict[str, Any] = {
-        "schema": SCHEMA_PILOT_STATE,
-        "pilot_id": PILOT_STATE_ID,
-        "account_id": account_id,
-        "object_type": "content_article",
-        "channel": "wechat_mp",
-        "current_step": 1,
-        "steps": {
-            "1": {"title": STEP_TITLES[1], "status": "PENDING", "verdict": "UNPROVEN", "check_id": None, "submission": None},
-            "2": {"title": STEP_TITLES[2], "status": "LOCKED", "verdict": "UNPROVEN", "check_id": None, "submission": None},
-            "3": {"title": STEP_TITLES[3], "status": "LOCKED", "verdict": "UNPROVEN", "check_id": None, "submission": None},
-            "4": {"title": STEP_TITLES[4], "status": "LOCKED", "verdict": "UNPROVEN", "plan_id": None, "approved_by": None, "approved_at": None},
-            "5": {"title": STEP_TITLES[5], "status": "LOCKED", "verdict": "UNPROVEN", "last_brief_id": None, "last_decision_id": None},
-        },
-        "created_at": now,
-        "updated_at": now,
-    }
-    store.save_artifact("pilot", PILOT_STATE_ID, doc)
-    return doc
+def load_or_init_pilot(store: PaceStore, *, account_id: Optional[str] = None, project_id: Optional[str] = None) -> Dict[str, Any]:
+    return load_or_init_project_pilot(store, account_id=account_id, project_id=project_id, step_titles=STEP_TITLES)
 
 
 def _save_pilot(store: PaceStore, pilot: Dict[str, Any]) -> Dict[str, Any]:
-    pilot["updated_at"] = utc_now_iso()
-    store.save_artifact("pilot", PILOT_STATE_ID, pilot)
-    return pilot
+    return save_project_pilot(store, pilot)
 
 
 def _persist_check(store: PaceStore, step: int, verdict: str, checks: List[Dict[str, Any]], gaps: List[Dict[str, str]], summary: str) -> Dict[str, Any]:
@@ -207,13 +188,16 @@ def _check_step_1(store: PaceStore, pilot: Dict[str, Any], payload: Mapping[str,
         elif expected_results < min_rel:
             test_mode = "single_article_screen"
             checks.append({"id": "S1-SAMPLE", "severity": "warning", "verdict": "PASS_WITH_GAP", "summary": "预计约 %d 个结果（低于统计可靠参考 %d 个），本轮自动收敛为「单篇/双臂初筛模式」" % (expected_results, min_rel)})
-        elif expected_results >= min_rel * 2:
+        elif min(total_minor, daily_minor * duration_days) // 10 >= min_rel * target_unit_minor:
             test_mode = "portfolio_85_10_5"
             checks.append({"id": "S1-SAMPLE", "severity": "ok", "verdict": "PASS", "summary": "预算充足（预计约 %d 个结果），可启用 85/10/5 稳态+探索+预留分桶" % expected_results})
-        else:
+        elif min(total_minor, daily_minor * duration_days) // 5 >= min_rel * target_unit_minor:
             test_mode = "ab_controlled_test"
             checks.append({"id": "S1-SAMPLE", "severity": "ok", "verdict": "PASS", "summary": "预算可支持对照实验（预计约 %d 个结果），启用 80/20 主推+对照分桶" % expected_results})
 
+        else:
+            checks.append({"id": "S1-SAMPLE", "severity": "warning", "verdict": "PASS_WITH_GAP",
+                           "summary": "拆分后探索组预计样本不足，保留单篇初筛。"})
     object_type = str(payload.get("object_type") or "content_article").strip().lower()
     if object_type not in SUPPORTED_OBJECT_TYPES:
         object_type = "content_article"
@@ -243,6 +227,7 @@ def _check_step_1(store: PaceStore, pilot: Dict[str, Any], payload: Mapping[str,
         "redlines": redlines,
         "channel_preference": str(payload.get("channel_preference") or "").strip().lower() or None,
     }
+    prev_s1 = pilot["steps"]["1"].get("submission")
     pilot["object_type"] = object_type
     pilot["steps"]["1"]["check_id"] = report["check_id"]
     pilot["steps"]["1"]["verdict"] = verdict
@@ -263,6 +248,11 @@ def _check_step_1(store: PaceStore, pilot: Dict[str, Any], payload: Mapping[str,
         )
     else:
         pilot["steps"]["1"]["status"] = "NEEDS_FIX"
+    if is_passing(verdict) and prev_s1 and (
+        pilot["steps"]["4"].get("plan_id") or pilot["steps"]["4"].get("previous_plan_id")
+    ):
+        if any(prev_s1.get(f) != normalized.get(f) for f in BUDGET_REVISION_FIELDS):
+            supersede_plan_if_active(store, pilot, reason="step1_budget_or_goal_revised")
     _save_pilot(store, pilot)
     store.append_event("pilot.step1_checked", {"check_id": report["check_id"], "verdict": verdict})
     return {"pilot": pilot, "check": report}
@@ -471,8 +461,8 @@ def _check_step_3(store: PaceStore, pilot: Dict[str, Any], payload: Mapping[str,
     return {"pilot": pilot, "check": report}
 
 
-def submit_pilot_step(store: PaceStore, *, step: int, payload: Mapping[str, Any], account_id: str = "default") -> Dict[str, Any]:
-    pilot = load_or_init_pilot(store, account_id=account_id)
+def submit_pilot_step(store: PaceStore, *, step: int, payload: Mapping[str, Any], account_id: Optional[str] = None, project_id: Optional[str] = None) -> Dict[str, Any]:
+    pilot = load_or_init_pilot(store, account_id=account_id, project_id=project_id)
     if step == 1:
         return _check_step_1(store, pilot, payload)
     if step == 2:
@@ -482,9 +472,9 @@ def submit_pilot_step(store: PaceStore, *, step: int, payload: Mapping[str, Any]
     raise ValueError("submit_pilot_step only accepts step 1, 2, or 3 (got %r)" % step)
 
 
-def generate_pilot_plan(store: PaceStore) -> Dict[str, Any]:
+def generate_pilot_plan(store: PaceStore, *, account_id: Optional[str] = None, project_id: Optional[str] = None) -> Dict[str, Any]:
     """Generate the complete Step 4 One-Page Plan after Steps 1-3 pass."""
-    pilot = load_or_init_pilot(store)
+    pilot = load_or_init_pilot(store, account_id=account_id, project_id=project_id)
     for req_step in ("1", "2", "3"):
         if not is_passing(pilot["steps"][req_step]["verdict"]):
             raise PermissionError("Step %s 尚未通过 Check，暂不能生成 Step 4 投放方案" % req_step)
@@ -517,11 +507,26 @@ def generate_pilot_plan(store: PaceStore) -> Dict[str, Any]:
 
     ranked = sorted(
         [c for c in s2["scored_candidates"] if c["verdict"] in ("PASS", "PASS_WITH_GAP")],
-        key=lambda x: x["readiness_score"],
-        reverse=True,
+        key=lambda x: (-x["readiness_score"], str(x["title"]), str(x.get("url") or "")),
     )
     winner = ranked[0]
     runner_up = ranked[1] if len(ranked) > 1 else None
+    tied_top = bool(runner_up and winner["readiness_score"] == runner_up["readiness_score"])
+    if tied_top and explore_minor:
+        active_pool = steady_minor + explore_minor
+        steady_minor = active_pool // 2
+        explore_minor = active_pool - steady_minor
+        reserve_minor = total_minor - steady_minor - explore_minor
+    # Recheck candidate identity and feasibility for plans created before this change.
+    if explore_minor and (not runner_up or not winner.get("url") or not runner_up.get("url")
+                          or winner["url"] == runner_up["url"]
+                          or winner["title"] == runner_up["title"]
+                          or min(steady_minor, explore_minor) < int(spec["min_reliable_results"]) * target_unit_minor
+                          or steady_minor + explore_minor > daily_cap_minor * duration_days):
+        reserve_minor += explore_minor
+        explore_minor = 0
+    if not explore_minor:
+        runner_up = None
     stop_loss_minor = min(daily_cap_minor, max(target_unit_minor * 2, steady_minor // 3))
 
     arms: List[Dict[str, Any]] = [
@@ -573,7 +578,10 @@ def generate_pilot_plan(store: PaceStore) -> Dict[str, Any]:
     plan_body: Dict[str, Any] = {
         "schema": SCHEMA_PILOT_PLAN,
         "plan_id": plan_id,
-        "pilot_id": PILOT_STATE_ID,
+        "pilot_id": pilot["pilot_id"],
+        "project_id": pilot.get("project_id", "default"),
+        "plan_version": int(pilot.get("plan_version") or 1),
+        "allocation_basis": "tied_score_equal_comparable_split" if tied_top and explore_minor else ("deterministic_rank_order" if explore_minor else "single_article_screen"),
         "account_id": pilot["account_id"],
         "account_name": s2["account_name"],
         "channel": s2["recommended_channel"],
@@ -597,7 +605,7 @@ def generate_pilot_plan(store: PaceStore) -> Dict[str, Any]:
         },
         "experiment_five_questions": {
             "why": "在真实受众中验证内容能否用可控成本拿到「%s」" % spec["label"],
-            "what_to_test": "主推《%s》%s" % (winner["title"], (" vs 对照《%s》" % runner_up["title"]) if runner_up else "与标题钩子对照"),
+            "what_to_test": ("两稿同分，无明确主推，等额可比测试《%s》与《%s》" % (winner["title"], runner_up["title"])) if (tied_top and runner_up) else ("主推《%s》%s" % (winner["title"], (" vs 对照《%s》" % runner_up["title"]) if runner_up else "（单篇初筛）")),
             "max_spend_display": "%.2f %s（机动预留 %.2f %s 冻结）" % (active_budget / 100.0, currency, reserve_minor / 100.0, currency),
             "success_failure_criteria": "赢：净单价 ≤ %.2f %s 且留存合格；输：触发 %.2f %s 止损无有效结果；未满观察窗：尚不能判断" % (target_unit_minor / 100.0, currency, stop_loss_minor / 100.0, currency),
             "next_action_rule": "赢则单次 +20%~25% 小步扩量；输则停止并生成新标题/开头 Brief；不确定则继续观察或停测复盘。",
@@ -618,6 +626,9 @@ def generate_pilot_plan(store: PaceStore) -> Dict[str, Any]:
         "approved_at": None,
         "created_at": utc_now_iso(),
     }
+    if goal in ("G1_READ", "G2_FOLLOWER"):
+        plan_body["experiment_five_questions"]["next_action_rule"] = "报表达标只进入独立复验，未核验增量不加量。"
+        plan_body["hard_rules"]["scale_up"] = "报表数据不触发加量，重新核验并独立授权。"
     plan_body["plan_sha256"] = canonical_sha256({k: v for k, v in plan_body.items() if k not in ("approved_by", "approved_at", "status")})
     operator_card = generate_wechat_operator_card(plan_body)
     plan_body["operator_card_id"] = operator_card["card_id"]
@@ -639,6 +650,8 @@ def approve_pilot_plan(
     confirmation_phrase: str = PILOT_CONFIRM_PHRASE,
     note: str = "",
     via_mcp: bool = False,
+    account_id: Optional[str] = None,
+    project_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Boss sign-off for Step 4 One-Page Plan. Refuses automated MCP self-approval."""
     if via_mcp:
@@ -648,13 +661,25 @@ def approve_pilot_plan(
     if confirmation_phrase != PILOT_CONFIRM_PHRASE:
         raise PermissionError("invalid confirmation phrase (expected %s)" % PILOT_CONFIRM_PHRASE)
 
-    pilot = load_or_init_pilot(store)
+    pilot = load_or_init_pilot(store, account_id=account_id, project_id=project_id)
     plan_id = pilot["steps"]["4"].get("plan_id")
     if not plan_id:
         raise ValueError("no Step 4 plan generated yet; run generate_pilot_plan first")
     plan = store.load_artifact("pilot", plan_id)
     now = utc_now_iso()
+    for old_pid in list(pilot.get("superseded_plan_ids") or []) + [pilot["steps"]["4"].get("previous_plan_id")]:
+        if old_pid and old_pid != plan_id:
+            try:
+                old_plan = store.load_artifact("pilot", old_pid)
+            except FileNotFoundError:
+                continue
+            if old_plan.get("status") == "BOSS_APPROVED":
+                old_plan["status"] = "SUPERSEDED"
+                old_plan["superseded_at"] = now
+                old_plan["superseded_reason"] = "new_plan_approved"
+                store.save_artifact("pilot", old_pid, old_plan)
     plan["status"] = "BOSS_APPROVED"
+    plan["plan_version"] = int(pilot.get("plan_version") or plan.get("plan_version") or 1)
     plan["approved_by"] = signed_by.strip()
     plan["approved_at"] = now
     plan["approval_note"] = note.strip()
@@ -672,8 +697,8 @@ def approve_pilot_plan(
     return {"pilot": pilot, "plan": plan}
 
 
-def get_pilot_status(store: PaceStore) -> Dict[str, Any]:
-    pilot = load_or_init_pilot(store)
+def get_pilot_status(store: PaceStore, *, account_id: Optional[str] = None, project_id: Optional[str] = None) -> Dict[str, Any]:
+    pilot = load_or_init_pilot(store, account_id=account_id, project_id=project_id)
     cur = int(pilot["current_step"])
     step_obj = pilot["steps"][str(cur)]
     latest_check = None
