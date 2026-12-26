@@ -407,6 +407,20 @@ def stage_preflight_ir(
     mandate: Mapping[str, Any],
     *,
     workspace_root: str = "ir-preflight",
+    backend: Optional[str] = None,
+    binary: Optional[str] = None,
+) -> Dict[str, Any]:
+    from .rust_ir import call_ir
+    return call_ir("stage_preflight_ir", (plan, match, mandate), {"workspace_root": workspace_root},
+                   _stage_preflight_ir_python, backend=backend, binary=binary)
+
+
+def _stage_preflight_ir_python(
+    plan: Mapping[str, Any],
+    match: Mapping[str, Any],
+    mandate: Mapping[str, Any],
+    *,
+    workspace_root: str = "ir-preflight",
 ) -> Dict[str, Any]:
     """Pure JSON staging preflight mirroring gate order; returns PAUSED plan claims without I/O."""
     reasons: List[str] = []

@@ -132,7 +132,14 @@ def compute_marginal_rebalance(
     return doc
 
 
-def review_rebalance_ir(plan: Mapping[str, Any]) -> Dict[str, Any]:
+def review_rebalance_ir(plan: Mapping[str, Any], *, backend: Optional[str] = None,
+                        binary: Optional[str] = None) -> Dict[str, Any]:
+    from .rust_ir import call_ir
+    return call_ir("review_rebalance_ir", (plan,), {}, _review_rebalance_ir_python,
+                   backend=backend, binary=binary)
+
+
+def _review_rebalance_ir_python(plan: Mapping[str, Any]) -> Dict[str, Any]:
     """Pure JSON IR review of a rebalance plan; no store, clock, or write access."""
     errors: List[str] = []
     if not isinstance(plan, Mapping):
