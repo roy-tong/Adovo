@@ -6,7 +6,7 @@ import subprocess
 
 from setuptools import Distribution, setup
 from setuptools.command.build_py import build_py
-from wheel.bdist_wheel import bdist_wheel
+from setuptools.command.bdist_wheel import bdist_wheel
 
 ROOT = Path(__file__).resolve().parent
 
@@ -46,7 +46,7 @@ class PaceWheel(bdist_wheel):
 
 class PACEDistribution(Distribution):
     def has_ext_modules(self):
-        return os.environ.get("ADOVO_SKIP_RUST_BUILD") != "1"
+        return os.environ.get("ADOVO_SKIP_RUST_BUILD") != "1" and shutil.which("cargo") is not None
 
 
 setup(cmdclass={"build_py": PACEBuildPy, "bdist_wheel": PaceWheel}, distclass=PACEDistribution)
