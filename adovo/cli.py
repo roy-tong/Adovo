@@ -176,6 +176,7 @@ def build_parser() -> argparse.ArgumentParser:
     register_support_parsers(sub)
 
     sub.add_parser("audit", help="Run 4-dimension cross-border Signal & Storefront Bleed Audit").add_argument("--input", required=True)
+    sub.add_parser("run-audit", help="Single-call read-only paid-media audit over JSON rows").add_argument("--input", required=True)
     p_proj = sub.add_parser("project-angles", help="Project angles read-only from Askovo product-reasoning.json")
     p_proj.add_argument("--reasoning", required=True)
     p_proj.add_argument("--study-id", default="askovo-study")
@@ -472,6 +473,16 @@ def _dispatch_main(args: argparse.Namespace, parser: argparse.ArgumentParser) ->
         return 0
     if args.cmd == "mandate":
         return handle_mandate_cli(store, args)
+    if args.cmd == "run-audit":
+        from .run_audit import run_audit as _run_readonly_audit
+        bundle = _load_json_file(args.input)
+        res = _run_readonly_audit(
+            bundle.get("rows", []),
+            currency=bundle.get("currency", "USD"),
+            verified_orders=bundle.get("verified_orders"),
+        )
+        _emit(res)
+        return 0 if not any(f.get("level") == "error" for f in res.get("findings") or ()) else 1
     if args.cmd == "audit":
         bundle = _load_json_file(args.input)
         orders = normalize_storefront_orders(bundle.get("storefront_orders", []), platform=bundle.get("storefront_platform", "shopify"), default_currency=bundle.get("currency", "USD"), gateway_settlements=bundle.get("gateway_settlements"))
