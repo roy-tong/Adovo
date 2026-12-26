@@ -12,6 +12,10 @@ Open-source AI paid acquisition, independent conversion verification, and contro
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
+## Optional Rust PACE IR kernels
+
+`adovo.pace` keeps Python as the default. Platform wheels include `adovo-kernel` when Cargo is available at build time. Set `ADOVO_KERNEL_BACKEND=rust` (or `shadow` for Python/Rust parity checking) to run `review_rebalance_ir`, `review_fx_consolidation_ir`, `stage_preflight_ir` and `review_ed25519_ir` through the Rust implementation. `ADOVO_KERNEL_BINARY` can point to an external binary. Missing binaries fall back to Python unless `allow_fallback=False`. All operations are pure JSON reviews and never create campaigns, sign production mandates or activate a staging plan; external L3 customer acceptance remains a separate gate.
+
 ## 30-Second Local Tryout (CLI + Browser Console)
 
 ```bash

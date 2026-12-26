@@ -124,7 +124,14 @@ def verify(public_key: bytes, message: bytes, signature: bytes) -> bool:
     return _eq(_mul(_B, s), _add(big_r, _mul(big_a, k)))
 
 
-def review_ed25519_ir(payload: Mapping[str, Any]) -> Dict[str, Any]:
+def review_ed25519_ir(payload: Mapping[str, Any], *, backend: Optional[str] = None,
+                      binary: Optional[str] = None) -> Dict[str, Any]:
+    from .rust_ir import call_ir
+    return call_ir("review_ed25519_ir", (payload,), {}, _review_ed25519_ir_python,
+                   backend=backend, binary=binary)
+
+
+def _review_ed25519_ir_python(payload: Mapping[str, Any]) -> Dict[str, Any]:
     """Pure JSON Ed25519 sign/verify check using caller-supplied test vectors only."""
     if not isinstance(payload, dict):
         return {"verdict": "FAIL", "reason": "payload_not_object"}

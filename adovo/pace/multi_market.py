@@ -124,7 +124,14 @@ def consolidate_multi_market_storefronts(
     return doc
 
 
-def review_fx_consolidation_ir(doc: Mapping[str, Any]) -> Dict[str, Any]:
+def review_fx_consolidation_ir(doc: Mapping[str, Any], *, backend: Optional[str] = None,
+                               binary: Optional[str] = None) -> Dict[str, Any]:
+    from .rust_ir import call_ir
+    return call_ir("review_fx_consolidation_ir", (doc,), {}, _review_fx_consolidation_ir_python,
+                   backend=backend, binary=binary)
+
+
+def _review_fx_consolidation_ir_python(doc: Mapping[str, Any]) -> Dict[str, Any]:
     """Pure JSON IR review of a locked-FX consolidation document; no I/O."""
     errors: List[str] = []
     if not isinstance(doc, Mapping):

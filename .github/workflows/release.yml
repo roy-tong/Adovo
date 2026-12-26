@@ -1,0 +1,85 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  test-and-source:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Verify version and tests
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          test "$TAG" = "v$(cat VERSION)"
+          cargo test --manifest-path kernel-rs/Cargo.toml
+          python3 -m pip install -e .
+          python3 -m unittest discover -s tests
+      - name: Build sdist
+        run: |
+          python3 -m pip install build
+          ADOVO_SKIP_RUST_BUILD=1 python3 -m build --sdist --outdir dist-sdist .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdist
+          path: dist-sdist/*
+
+  wheels:
+    needs: test-and-source
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, label: linux-x86_64 }
+          - { os: macos-13, target: x86_64-apple-darwin, label: macos-x86_64 }
+          - { os: macos-latest, target: aarch64-apple-darwin, label: macos-arm64 }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, label: windows-x86_64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Build platform wheel and standalone kernel archive
+        run: |
+          python -m pip install build
+          python -m build --wheel --outdir dist .
+          VERSION=$(cat VERSION)
+          NAME="adovo-kernel"; if [ "${{ matrix.os }}" = "windows-latest" ]; then NAME="adovo-kernel.exe"; fi
+          tar -czf "dist/adovo-kernel-$VERSION-${{ matrix.label }}.tar.gz" -C kernel-rs/target/release "$NAME"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.label }}
+          path: dist/*
+          if-no-files-found: error
+
+  github-release:
+    needs: wheels
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdist
+          path: artifacts/sdist
+      - name: Create preview GitHub Release with all packages and kernels
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ github.ref_name }}"
+          gh release create "$TAG" --repo roy-tong/Adovo --title "Adovo $TAG (preview)" --generate-notes
+          find artifacts -type f \( -name '*.whl' -o -name '*.tar.gz' -o -name '*.zip' \) -print0 | xargs -0 gh release upload "$TAG" --repo roy-tong/Adovo
