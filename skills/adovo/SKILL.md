@@ -3,9 +3,16 @@ name: adovo
 description: Paid acquisition playbooks and controlled experiments across CN/global channels, with storefront message-match gating and net-cash POAS/NC-CAC verification (WeChat, Xiaohongshu, Douyin, Bilibili, Meta, Google, YouTube, TikTok, X + Shopify/Shopline/Stripe/PayPal).
 ---
 
-# Adovo — Paid Acquisition & Storefront Conversion Verification
+# Adovo — Omnichannel Commercial Growth Engine (Paid PACE + Organic GTM + Copy Compliance, Pure-Rust Core)
 
-Adovo is OVO Lab's paid-growth engine (**PACE**: *Paid Acquisition & Conversion Engine*). Delegate business goals — stopping wasted ad spend, testing evidence-backed pain angles, guarding against storefront stockouts, and reconciling net-cash `NC-CAC` / `POAS` — without exposing internal mechanics to the user.
+Adovo is OVO Lab's unified commercial acquisition & growth mainline (**3+1 Architecture**: absorbing former **`Growovo`** organic social/community/outreach/quota/DNC operations and **`Folovo`'s marketing copy & landing-page compliance**, alongside the 11-channel paid **PACE** kernel), running natively through the pure-Rust `ovo adovo` / `adovo` (and compat alias `mkt`) binary and `adovo-mcp` server (zero Python runtime).
+
+## Primary AI-Native Strategy & Typed Execution Loop (`adovo-mcp` / `ovo adovo`)
+
+1. **Understand & Reformulate (Host AI owns semantics):** Extract goals, dynamic context `facts`, resource limits, and authoritative prohibitions (`exclusions` / `forbidden_actions` / `scoped_exclusions`). Pass `structured_intent` or 3–6 symptom/mechanism `expanded_queries` to **`ovo_strategy_search`** (`product: "adovo"`, compat alias `ovo_growovo_search`) or `ovo_session_open` (backed by whitened bilingual neural embeddings + 360-card 4-domain catalog).
+2. **Inspect & Combine Situational Strategies:** Inspect `ovo_experience_catalog` (`product: "adovo"`) when tradeoffs arise, combine paid + organic `choices` or `novel_proposals`, record explicit `tradeoffs`, and attach `strategy_ids`, `scope`, `depends_on`, and `stop_if` to every `ActionNode`.
+3. **Verify, Commit & Execute Typed DAG (`ovo_session_check` → `ovo_session_commit` → `ovo_session_execute`):** Execute read-only paid diagnostics (`ovo_adovo_diagnose`), multi-currency audits (`ovo_adovo_ops` `run_audit` / `fx_consolidate` / `geo_holdout`), Resovo/Askovo pain projection (`project_angles`), storefront PDP/DNA & landing-page compliance gates (`pdp_gate` / `check_dna` / `landing_compliance` / `adapt_copy`), organic account-quota & 2-pass DNC-safe outreach (`quota_check` / `cycle_feasibility` / `winback` / `cycle_postmortem`), and Ed25519-gated controlled rebalance (`rebalance`) with SQLite idempotency (`SKIPPED_IDEMPOTENT`).
+4. **Closed-Loop Dynamic Re-planning (`ovo_session_observe`):** Any stockout, refund spike (`stop_if`), or user prohibition automatically invalidates only impacted nodes and transitive dependents while preserving unaffected scopes. Ingest postmortem lessons directly in natural language via `ovo_experience_ingest`.
 
 ## Core Operating Discipline
 
@@ -24,7 +31,9 @@ Adovo is OVO Lab's paid-growth engine (**PACE**: *Paid Acquisition & Conversion 
 
 For channel selection, call `adovo_plan_experiment` with `op=channel_catalog`, `channel_playbook`, or `portfolio_strategy`; the default `experiment_plan` operation still compiles the signed experiment. The catalog covers `wechat_official`, `xiaohongshu`, `douyin`, `wechat_channels`, `bilibili`, `meta`, `instagram`, `google`, `youtube`, `tiktok`, and `x`. Match `objective` to awareness, consideration, engagement, leads, or sales before choosing a campaign. Use `offline_only` channels through the authorized official platform workflow and Adovo's offline execution pack; do not imply a live API connection. Each channel has 10 source-linked atomic strategies. Select relevant `strategy_id` values from the playbook and put them in `arm.strategy_ids`; PACE validates channel/objective fit and preserves strategy/source snapshots in the plan and offline pack. Treat `operator_workflow` strategies as execution hypotheses, and use `deterministic_check` / `verified_metric_input` labels to distinguish current product automation.
 
-## CLI Quick Reference (`python3 -m adovo.cli` or `adovo`)
+## CLI Quick Reference (Pure-Rust `ovo adovo` / `adovo`)
+
+- **Native Rust PACE Commands**: `adovo diagnose --input diag.json`, `adovo run-audit --input campaigns.json`, `adovo audit-stream --input ledger.ndjson`, `adovo project-angles --input product-reasoning.json`, `adovo pdp-gate --input pdp.json`, `adovo check-dna --input creatives.json`, `adovo geo-holdout --input geo.json`, `adovo fx-consolidate --input fx.json`, `adovo rebalance --input plan.json --trust-store trust-store.json`, `adovo serve --port 8787`, `adovo export-proof --input pack.json --out-dir ./proof`
 
 - **Channel Catalog, Playbooks & Portfolio Strategy**: `adovo channels --region CN|GLOBAL`, `adovo playbook --channel <id> --objective sales|leads|awareness|consideration|engagement`, `adovo strategy --input strategy.json`; [methodology and input example](references/multichannel-paid-media-playbooks.md)
 - **Interactive Console & Self-Serve Checkup**: `adovo serve` (opens `http://127.0.0.1:8787/`, `/workbench`, and `/pilot` for the Boss 5-Step WeChat MP Walkthrough)
@@ -59,3 +68,14 @@ All extended behavior routes through `adovo.ops` and is shared with MCP via exis
 - **`tel.json`** (`guard`): `{"<arm_id>": {"spend_minor": 15000, "verified_orders": 0, "sku_in_stock": false, "landing_http_status": 200}}`.
 - **`--gateway-csv`** (Stripe/PayPal): CSV with `Order ID` (or `Invoice Number`/`Reference`), `Type` (`charge`/`refund`/`dispute`) or `Status` (`refunded`/`disputed`), `Amount` (or `Amount Refunded`), `Fee`.
 - **`reconcile.json`**: `{"plan_id": "exp_...", "currency": "USD", "storefront_platform": "shopify", "as_of_date": "2026-12-22T00:00:00Z", "platform_rows": [{"channel": "meta", "arm_id": "...", "spend_minor": 10000, "impressions": 5000, "clicks": 100, "click_conversions": 2, "view_conversions": 1, "claimed_revenue_minor": 59700}], "observed_sessions": [{"utm_content": "<arm.utm_content>", "sessions": 95, "add_to_cart": 10, "initiated_checkout": 4}], "storefront_orders": [{"order_id": "O1", "utm_content": "<arm.utm_content>", "utm_source": "meta", "financial_status": "paid", "customer": {"orders_count": 1}, "gross_paid_minor": 19900, "ordered_at": "2026-12-01T10:00:00Z"}]}`.
+
+
+## AI-Native Strategy & Execution Loop (v4 Rust Core)
+
+When handling open-ended paid-growth or independent-store requests via `ovo` CLI or MCP (`adovo-mcp` / `ovo mcp`), execute this autonomous closed loop without asking the user for strategy IDs or query keywords:
+
+1. **Understand & Reformulate (Host AI owns semantics):** Extract goals, known facts, hard limits (`resource_capacities`), and authoritative prohibitions (`exclusions` / `forbidden_actions`, including double-negation or scope nuances). Generate 3–6 bilingual symptom/mechanism `expanded_queries`. Do not rely on surface keyword negation.
+2. **Open Session & Retrieve (`ovo_session_open` / `ovo_strategy_search`):** Pass `query`, `expanded_queries`, `facts`, `resource_capacities`, and `exclusions`. When candidates are sparse or ambiguous, call `ovo_experience_catalog` (with `product: "adovo"` or across all 4 domains) to inspect the full active catalog and counterexamples.
+3. **Compare, Combine, or Invent:** Select zero, one, or multiple catalog `choices`, or propose out-of-catalog ideas in `novel_proposals`. Record explicit `tradeoffs` (with rationale) whenever strategies have tension, and attach `strategy_ids` + `depends_on` to every action node.
+4. **Verify & Commit via Rust (`ovo_session_check` → `ovo_session_commit`):** Let the Rust kernel validate fact freshness, exclusions, capacity overlaps, PDP/DNA/Geo-Holdout gates, and Ed25519 trust-store authorization before any external side effect.
+5. **Observe & Re-plan (`ovo_session_observe`):** Whenever new facts, budget/stock changes, or user prohibitions arrive, call `ovo_session_observe` (`add_forbidden_actions` / `add_excluded_strategies` / updated `resource_capacities`). Re-plan only the returned `invalidated_nodes` while preserving unaffected committed actions.
