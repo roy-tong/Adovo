@@ -1,23 +1,18 @@
-# Adovo — OVO Lab Paid Acquisition & Storefront Conversion Verification
+# Adovo — OVO Lab Full-Channel Commercial Growth & Conversion Verification
 
 > Test what converts. Scale what pays back. / 测出真转化，放大真回款。
 
-- Product: Adovo (`v2.1.1`, engineering release, OVO Lab family checkout / Family CI / GitHub Release preview channel)
+- Product: Adovo (`v2.1.5` preview, advancing to unified native Rust `ovo adovo` runtime; consolidates Growovo organic/B2B outreach & Folovo marketing creative/lander checks)
 - Family: OVO Lab (AI-Native Professional Services)
-- Structural Gap: Paid Growth & Capital Efficiency Gap
-- Deterministic Kernel: PACE (Paid Acquisition & Conversion Engine, Python 3.9+ stdlib)
-- Surfaces: CLI (`adovo`), MCP (`adovo-mcp`, 10-tool task profile), Skill (`skills/adovo/SKILL.md`)
-- Supported Ad Channels: WeChat Official Accounts (`wechat_official`), Xiaohongshu (`xiaohongshu`), Douyin (`douyin`), WeChat Channels (`wechat_channels`), Bilibili (`bilibili`), Meta (`meta`), Instagram (`instagram`), Google (`google`), YouTube (`youtube`), TikTok (`tiktok`) and X (`x`); live API adapters remain limited to Meta/Google/TikTok, with playbook-aware offline packs for every channel
-- Channel Methodology: `adovo channels`, `adovo playbook`, and `adovo strategy` share `adovo/pace/channel_catalog.py` and `channel_strategy.py`; MCP exposes the same operations through `adovo_plan_experiment.op`. The library has 110 atomic strategies (10 per channel) with dated official/practitioner/community sources; `experiment.arm.strategy_ids` bind strategies and source snapshots to plans, offline packs and reconciliation. Index: `docs/strategy-index.md`
-- Supported Storefront & Settlement Sources: Shopify, Shopline, Shoplazza, WooCommerce, Stripe, PayPal, HubSpot B2B SQLs
+- Role: Unified Full-Channel Commercial Growth Engine (Paid Acquisition + Organic Social & B2B Outreach + Creative/Landing-Page Compliance + 3-Tier Net-Profit Attribution)
+- Surfaces: CLI (`adovo`, plus `mkt` compatibility alias), MCP (`adovo-mcp`, 10-tool task profile), Skill (`skills/adovo/SKILL.md`), Web Console (`adovo serve`)
+- Supported Paid & Organic Channels: WeChat Official Accounts (`wechat_official`), Xiaohongshu (`xiaohongshu`), Douyin (`douyin`), WeChat Channels (`wechat_channels`), Bilibili (`bilibili`), Meta (`meta`), Instagram (`instagram`), Google (`google`), YouTube (`youtube`), TikTok (`tiktok`), X (`x`), plus GitHub, Reddit, Hacker News, LinkedIn, Email (SMTP/CDP), and SEO/GEO
+- Storefront & Settlement Sources: Shopify, Shopline, Shoplazza, WooCommerce, Stripe, PayPal, HubSpot B2B SQLs
 - Core Capabilities:
-  1. `SignalAudit` (`adovo.signal-audit/1`): Checkout redirect UTM/Click-ID survival, Pixel/CAPI `event_id` deduplication, brand-search & view-through inflation breakdown, new-customer vs repeat-buyer net cash calibration.
-  2. `AngleProjection` (`adovo.angle-projection/1`): Read-only projection from Askovo `product-reasoning.json` with SHA-256 provenance and upstream invalidation propagation.
-  3. `ExperimentPlan` (`adovo.experiment-plan/1`): 4-axis orthogonal creative matrix (`Persona x Pain x Proof x Format`) with anti-Andromeda similarity gate and pre-registered spec fingerprint.
-  4. `MessageMatchCheck` (`adovo.message-match/1`): Storefront PDP/Lander SKU stockout (`OutOfStock`) blocker, offer/price consistency, first-screen pain alignment, and ad policy compliance check.
-  5. `AdMutationGateway` (`adovo.mutation-receipt/1`): Claim-key WAL idempotency, forced `PAUSED` creation, independent readback verification, 20% learning-phase budget ratchet, and automated stop-loss/stockout circuit breaker.
-  6. `AttributionLedger` (`adovo.attribution-ledger/1`): Three-tier attribution (`platform_*`, `observed_*`, `verified_*`) measuring `NC-CAC`, `NC-ROAS`, `POAS`, and `MER`, bridging to Verovo `CPAO`.
-  7. `ChannelStrategy`: Objective-specific playbooks, destination and asset compatibility checks, budget-fragmentation guard, exact integer-minor portfolio allocation, and channel-aware experiment/offline-pack integration. Guide: `docs/multichannel-paid-media-playbooks.md`.
-  8. `Boss 5-Step WeChat MP Pilot`: `adovo pilot` and Console `/pilot` cover G1–G4 intake gates, account memory and human override ledger, operator cards, daily decision briefs, override memory and a 10-case buyer QA exam; MCP dispatches `adovo_next.pilot_op` and cannot self-sign. Engineering L1/L2 verified; real Tencent ad-account API writes and L3 customer results remain external gates.
-  9. `Extended Workflow`: `adovo ops --op ...` and existing MCP tools' `op` route to `adovo/ops.py` covering capability profiles, strategy versions, 3-scenario comparison, native packs/receipts, rights, OutcomeEvent ledgers, strategy learning, creative baselines, attribution profiles, incrementality and marginal rebalance. Read-only API connectors cover Instagram, YouTube, X, Douyin, Tencent, Xiaohongshu and Bilibili (`adovo connector`). Console workbench: `/workbench`. Roadmap and execution status: `docs/multichannel-product-roadmap-20261224.md` and `docs/multichannel-development-execution-20261224.md`.
+  1. `SignalAudit` (`adovo.signal-audit/1`): Checkout redirect UTM/Click-ID survival, Pixel/CAPI `event_id` deduplication, brand-search & view-through inflation breakdown, new-customer vs repeat-buyer net cash calibration, and SEO/GEO checkups.
+  2. `AngleProjection` (`adovo.angle-projection/1`): Read-only projection from Resovo `product-reasoning.json` (market research mode, formerly Askovo) with SHA-256 provenance and upstream invalidation propagation.
+  3. `Creative & MessageMatch` (`adovo.message-match/1`): 4-axis orthogonal creative matrix (`Persona x Pain x Proof x Format`), 5-axis anti-Andromeda DNA similarity gate, multi-platform ad/social copy compilation, and storefront SKU stockout (`OutOfStock`) / price / policy blocker.
+  4. `Controlled Execution & Readback Gateway` (`adovo.mutation-receipt/1`): Claim-key WAL idempotency, forced `PAUSED` paid staging, 2-minute operator cards for no-API channels, authorized organic/B2B sending with mandatory independent post-send readback, relationship memory & inbox follow-up, and automated stop-loss/stockout circuit breaker.
+  5. `AttributionLedger` (`adovo.attribution-ledger/1`): Three-tier attribution (`platform_*`, `observed_*`, `verified_*`) measuring `NC-CAC`, `NC-ROAS`, `POAS`, qualified pipeline/attended meetings, and blended `MER`, exporting `adovo.media-spend/1` & `ovo.execution-usage/1` to Verovo `CPAO`.
+- Website: https://roy-tong.github.io/ovo/adovo/en.html | GitHub: https://github.com/roy-tong/Adovo
 - Social: X https://x.com/elliwoodtong | Discord https://discord.gg/UqrM8MCXb
