@@ -1,47 +1,283 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Adovo 多渠道规划与执行工作台</title>
-<style>
-body{font:14px/1.5 system-ui,-apple-system,sans-serif;margin:0;background:#f6f7f8;color:#17202a}main{max-width:1180px;margin:0 auto;padding:28px}h1{font-size:26px;margin:0 0 6px}nav a{margin-right:16px;color:#165dff}section{background:#fff;border:1px solid #d9dee5;padding:18px;margin-top:18px}textarea,select,input{font:inherit;padding:8px;border:1px solid #b8c2cc;width:100%;box-sizing:border-box}textarea{min-height:120px}button{padding:9px 14px;border:0;background:#17202a;color:#fff;cursor:pointer;margin:8px 8px 0 0}pre{white-space:pre-wrap;background:#f2f4f7;padding:12px;max-height:480px;overflow:auto}label{display:inline-block;margin:0 14px 8px 0}label input{width:auto}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Adovo · 多渠道规划与执行工作台（单屏整数投放沙盘 /campaigns/new）</title>
+  <link rel="stylesheet" href="/static/adovo-ui.css">
+  <script defer src="/static/sandbox.js"></script>
 </head>
-<body><main>
-<nav><a href="/">返回现有控制台</a><a href="/report.html">经营报告</a></nav>
-<h1>多渠道规划与执行工作台</h1>
-<p>目标与预算 → 方案比较 → 原生执行包 → 执行回执 → 结果事件</p>
-<section>
-<h2>1. 生成三种组合方案</h2>
-<label>目标 <select id="objective"><option value="sales">销售</option><option value="leads">线索</option><option value="awareness">触达</option><option value="consideration">考虑</option><option value="engagement">互动</option></select></label>
-<label>市场 <select id="region"><option value="CN">国内</option><option value="GLOBAL">海外</option></select></label>
-<label>币种 <input id="currency" value="CNY" size="6"></label>
-<label>日预算（最小单位）<input id="budget" type="number" value="100000"></label>
-<label>目标成本 <input id="target" type="number" value="10000"></label>
-<button onclick="runScenarios()">比较方案</button>
-<pre id="scenarios">尚未生成</pre>
-</section>
-<section>
-<h2>2. 读取渠道手册与生成执行包</h2>
-<label>渠道 <input id="channel" value="xiaohongshu"></label>
-<button onclick="loadPlaybook()">读取策略与来源</button>
-<label style="width:100%;margin-top:10px">执行包账户与设置 JSON<textarea id="settings">{"account_id":"offline-demo","miniprogram_appid":"wx-demo"}</textarea></label>
-<button onclick="buildPack()">基于当前最新计划生成执行包</button>
-<pre id="playbook">尚未读取</pre>
-</section>
-<section>
-<h2>3. 导入业务结果</h2>
-<label style="width:100%">OutcomeEvent JSON<textarea id="events">[{"channel":"xiaohongshu","source_record_id":"O-1","outcome_event":"new_customer_order","source_kind":"order_system","gross_amount_minor":19900,"currency":"CNY"}]</textarea></label>
-<button onclick="ingestEvents()">导入并对账</button>
-<pre id="outcomes">尚未导入</pre>
-</section>
-</main>
-<script>
-async function post(path, body){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw new Error(d.error||JSON.stringify(d));return d}
-function show(id,v){document.getElementById(id).textContent=JSON.stringify(v,null,2)}
-async function runScenarios(){try{show('scenarios',await post('/api/portfolio-scenarios',{objective:objective.value,region:region.value,currency:currency.value,daily_budget_minor:Number(budget.value),target_nc_cac_minor:Number(target.value),destination_type:'website'}))}catch(e){show('scenarios',{error:String(e)})}}
-async function loadPlaybook(){try{show('playbook',await post('/api/channel-playbook',{channel:channel.value,objective:objective.value}))}catch(e){show('playbook',{error:String(e)})}}
-async function buildPack(){try{const s=JSON.parse(settings.value);const dash=await (await fetch('/api/dashboard')).json();s.plan_id=dash.workspace.latest_plan_id;show('playbook',await post('/api/native-execution-pack',s))}catch(e){show('playbook',{error:String(e)})}}
-async function ingestEvents(){try{show('outcomes',await post('/api/outcomes',{currency:currency.value,raw_events:JSON.parse(events.value)}))}catch(e){show('outcomes',{error:String(e)})}}
-</script>
-</body></html>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <strong>Adovo · 多渠道规划与执行工作台 (/campaigns/new · /workbench)</strong>
+      <span>Hamilton 最大余数法零漂移分摊 + 防碎片并回 + 防自动魔改执行包 + POAS 净毛利回传</span>
+    </div>
+    <nav class="nav-links" aria-label="控制台导航">
+      <a class="nav-link" href="/">总控制台</a>
+      <a class="nav-link" href="/audit">零登录体检</a>
+      <a class="nav-link active" href="/campaigns/new" aria-current="page">投放沙盘与工作台</a>
+      <a class="nav-link" href="/inbox">Agent 审批箱</a>
+      <a class="nav-link" href="/pilot">老板 5 步通关</a>
+    </nav>
+  </header>
+
+  <main class="container">
+    <div class="page-head">
+      <div class="kicker">SINGLE-SCREEN PACING &amp; EXECUTION WORKBENCH · EXACT INTEGER MINOR UNITS · STRICT CSP</div>
+      <h1>一屏锁清总预算、节奏曲线、防碎片门槛与防魔改执行包。</h1>
+      <p>所有金额采用整数最小货币单位（分/美分）与 Hamilton 最大余数法分摊，逐日求和严格等于总预算（零浮点漂移）。次渠道预算低于最小有效样本门槛（默认 3× 目标新客成本）时自动并回主渠道；图表只绘确定性支出，规划预期以 <code>≈</code> 粗粒度区间单独展示。</p>
+    </div>
+
+    <div id="readinessWarnBox" class="alert alert-bad hidden">
+      <div id="readinessWarnText"></div>
+      <a class="btn btn-dark" href="/audit">返回 /audit 修复标红项 →</a>
+    </div>
+
+    <div class="two-col">
+      <section class="card" aria-labelledby="controlsHeading">
+        <h2 id="controlsHeading">1. 投放参数与节奏曲线（实时重算）</h2>
+        <p class="card-lead">双向联动输入框与滑块，实时调用确定性 PACE 内核。</p>
+
+        <div class="form-row field">
+          <div class="flex-1">
+            <div class="field-head"><label for="objectiveSel">业务目标</label></div>
+            <select id="objectiveSel" class="full-w">
+              <option value="sales">销售（新客净回款）</option>
+              <option value="leads">线索（合格留资）</option>
+              <option value="awareness">触达（增量曝光）</option>
+              <option value="consideration">考虑（有效访问）</option>
+              <option value="engagement">互动（精准涨粉）</option>
+            </select>
+          </div>
+          <div>
+            <div class="field-head"><label for="currency">币种</label></div>
+            <select id="currency">
+              <option value="USD">USD ($)</option>
+              <option value="CNY">CNY (¥)</option>
+              <option value="EUR">EUR (€)</option>
+              <option value="GBP">GBP (£)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="field-head"><label for="primaryChannel">主投放渠道（11 渠道目录）</label></div>
+          <select id="primaryChannel" class="full-w">
+            <option value="meta">Meta Ads</option>
+            <option value="google">Google Ads</option>
+            <option value="tiktok">TikTok Ads</option>
+            <option value="instagram">Instagram</option>
+            <option value="youtube">YouTube</option>
+            <option value="x">X Ads</option>
+            <option value="wechat_official">微信公众号</option>
+            <option value="xiaohongshu">小红书</option>
+            <option value="douyin">抖音 / 巨量千川</option>
+            <option value="wechat_channels">微信视频号</option>
+            <option value="bilibili">B 站</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <div class="field-head">
+            <label for="budgetMajor">本轮锁定总预算</label>
+            <output id="budgetOut">$1,500.00</output>
+          </div>
+          <div class="form-row">
+            <input id="budgetMajor" type="number" min="50" max="100000" step="50" value="1500" class="w-110">
+            <input id="budgetRange" type="range" min="100" max="20000" step="50" value="1500" class="flex-1">
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="field-head">
+            <label for="daysRange">投放天数（1–30 天）</label>
+            <output id="daysOut">14 天</output>
+          </div>
+          <input id="daysRange" type="range" min="1" max="30" step="1" value="14">
+        </div>
+
+        <div class="field">
+          <div class="field-head"><label>每日节奏曲线</label><output id="curveOut">ramp</output></div>
+          <div class="seg-group" role="group" aria-label="预算节奏曲线">
+            <button type="button" class="seg-btn" data-curve="flat">Flat 匀速</button>
+            <button type="button" class="seg-btn active" data-curve="ramp">Ramp 爬坡</button>
+            <button type="button" class="seg-btn" data-curve="bell">Bell 脉冲</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="field-head">
+            <label for="cacMajor">目标新客成本 (Target NC-CAC)</label>
+            <output id="cacOut">$50.00</output>
+          </div>
+          <div class="form-row">
+            <input id="cacMajor" type="number" min="5" max="1000" step="5" value="50" class="w-90">
+            <input id="cacRange" type="range" min="10" max="300" step="5" value="50" class="flex-1">
+          </div>
+          <div class="muted">单渠道最小起投门槛 = 3× 目标新客成本（防测试预算碎片化）</div>
+        </div>
+
+        <div class="field">
+          <div class="field-head">
+            <label for="secShareRange">次渠道预算占比（不足门槛自动并回主渠道）</label>
+            <output id="secShareOut">15%</output>
+          </div>
+          <div class="form-row">
+            <select id="secondaryChannel" aria-label="次投放渠道">
+              <option value="google">Google Ads</option>
+              <option value="tiktok">TikTok Ads</option>
+              <option value="meta">Meta Ads</option>
+              <option value="xiaohongshu">小红书</option>
+              <option value="douyin">抖音</option>
+              <option value="x">X Ads</option>
+              <option value="">单渠道聚焦</option>
+            </select>
+            <input id="secShareRange" type="range" min="0" max="50" step="5" value="15" class="flex-1">
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="field-head">
+            <label for="scoreInput">关联体检就绪分（&lt; 75 触发投放前警告）</label>
+            <output id="scoreOut">自动读取</output>
+          </div>
+          <input id="scoreInput" type="number" min="0" max="100" class="full-w" placeholder="留空自动读取工作区最新 /audit 得分">
+        </div>
+      </section>
+
+      <div>
+        <div id="kpiRow" class="kpi-grid"></div>
+
+        <div id="rolloverAlert" class="alert alert-warn hidden"></div>
+        <div id="learningAlert" class="alert alert-warn hidden">
+          <div id="learningAlertText"></div>
+          <button type="button" id="applySafeDaysBtn" class="btn btn-dark hidden">一键采用推荐天数</button>
+        </div>
+
+        <section class="card" aria-labelledby="chartHeading">
+          <h2 id="chartHeading">确定性每日预算分摊图（仅绘确定支出，不画预测线）</h2>
+          <div class="chart-box">
+            <svg id="spendChart" class="chart-svg" viewBox="0 0 680 210" role="img" aria-label="每日确定性整数支出柱状图"></svg>
+            <div class="chart-caption">
+              <span id="chartMeta">Hamilton 最大余数法 · 零浮点漂移校验通过</span>
+              <span id="chartSumBadge" class="pill pill-ok">EXACT SUM · 0 DRIFT</span>
+            </div>
+          </div>
+
+          <div class="honest-box" aria-labelledby="honestHeading">
+            <h3 id="honestHeading">规划预期区间（粗粒度取整并标 ≈ · 非平台保量承诺）</h3>
+            <div id="approxOutcomeVal" class="approx-val">≈ —</div>
+            <div id="honestNote" class="muted"></div>
+          </div>
+
+          <details>
+            <summary class="btn btn-pill">展开逐日精确整数明细表（含 20% 学习期步幅校验）</summary>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Day</th>
+                    <th>日期</th>
+                    <th>当日确定支出</th>
+                    <th>累计支出</th>
+                    <th>日环比步幅</th>
+                    <th>渠道整数拆分</th>
+                  </tr>
+                </thead>
+                <tbody id="scheduleTbody"></tbody>
+              </table>
+            </div>
+          </details>
+        </section>
+
+        <section class="card" aria-labelledby="scenariosHeading">
+          <div class="deep-head">
+            <h2 id="scenariosHeading">三种约束感知渠道组合对比（零碎片化校验）</h2>
+            <span class="pill pill-ok">PACE PORTFOLIO</span>
+          </div>
+          <div id="scenariosGrid" class="scenario-grid"></div>
+        </section>
+      </div>
+    </div>
+
+    <div class="two-col-even mt-10">
+      <section class="card" aria-labelledby="packHeading">
+        <div class="deep-head">
+          <h2 id="packHeading">2. 原生执行包（保留 Post ID 社交证明 + 锁死平台自动魔改）</h2>
+          <span class="pill pill-ok">PAUSED-FIRST</span>
+        </div>
+        <p class="card-lead">默认生成 <code>PAUSED</code> 态执行包并推送至 <a href="/inbox">Agent 审批箱</a>：保留老帖点赞评论社交证明，默认禁止平台 AI 静默裁剪画面、改标题或叠背景乐，并校验多比例视频规格。</p>
+
+        <div class="form-row field">
+          <div class="flex-1">
+            <div class="field-head"><label for="packAccount">广告账户 ID</label></div>
+            <input id="packAccount" type="text" class="full-w" value="act_demo_crossborder_01">
+          </div>
+          <div class="flex-1">
+            <div class="field-head"><label for="packPostId">复用 Post ID / Spark 授权码（可选）</label></div>
+            <input id="packPostId" type="text" class="full-w" placeholder="如 123456789_987654321">
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="field-head"><label>平台 AI 自动魔改锁（未勾选 = 锁死禁止平台静默修改）</label></div>
+          <div class="check-grid">
+            <label class="check-tile"><input type="checkbox" id="lockCrop"> 允许自动裁剪画面 (auto_crop)</label>
+            <label class="check-tile"><input type="checkbox" id="lockText"> 允许 AI 改写文案 (text_generation)</label>
+            <label class="check-tile"><input type="checkbox" id="lockMusic"> 允许自动叠音乐 (music_overlay)</label>
+            <label class="check-tile"><input type="checkbox" id="lockVisual"> 允许视觉滤镜微调 (visual_touchups)</label>
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="field-head"><label>多比例素材齐备检查（对接 Vidovo 渲染规格）</label></div>
+          <div class="check-grid">
+            <label class="check-tile"><input type="checkbox" class="ratioChk" value="1:1" checked> 1:1 信息流方图</label>
+            <label class="check-tile"><input type="checkbox" class="ratioChk" value="4:5" checked> 4:5 竖版主图</label>
+            <label class="check-tile"><input type="checkbox" class="ratioChk" value="9:16" checked> 9:16 Reels / TikTok / 视频号</label>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <button type="button" id="buildPackBtn" class="btn btn-primary">生成防魔改执行包并送入审批箱</button>
+          <a class="btn btn-dark" href="/inbox">前往 Agent 审批箱审签 →</a>
+        </div>
+        <div id="packNotice" class="alert alert-ok hidden mt-10"></div>
+      </section>
+
+      <section class="card" aria-labelledby="profitHeading">
+        <div class="deep-head">
+          <h2 id="profitHeading">3. POAS 净毛利服务端回传导出（Profit Bidding Signals）</h2>
+          <span class="pill pill-ok">成熟订单门禁</span>
+        </div>
+        <p class="card-lead">仅放行已过退款观察期的成熟新客订单，扣除退款、拒付、COGS、运费与支付手续费后，导出 <strong>Meta CAPI JSON</strong>（含 <code>event_id</code> 去重与 SHA-256 哈希）及 <strong>Google Ads Offline Profit CSV</strong>，用真实净毛利取代虚高营收喂给平台竞价算法。</p>
+
+        <div class="form-row field">
+          <div class="flex-1">
+            <div class="field-head"><label for="lossPolicy">负毛利订单回传策略</label></div>
+            <select id="lossPolicy" class="full-w">
+              <option value="clamp_zero">归零回传 (clamp_zero，推荐)</option>
+              <option value="exclude">直接剔除 (exclude)</option>
+            </select>
+          </div>
+          <div class="flex-1">
+            <div class="field-head"><label for="convName">Google 转化事件名</label></div>
+            <input id="convName" type="text" class="full-w" value="Adovo_Verified_Gross_Profit">
+          </div>
+        </div>
+
+        <div class="form-row">
+          <button type="button" id="exportProfitBtn" class="btn btn-primary">导出成熟净毛利回传包</button>
+          <button type="button" id="dlProfitCsvBtn" class="btn btn-dark hidden">下载 Google Offline Profit CSV</button>
+        </div>
+        <div id="profitNotice" class="alert alert-ok hidden mt-10"></div>
+        <details id="profitRawDetails" class="hidden mt-10">
+          <summary class="btn btn-pill">查看 Meta CAPI JSON 载荷与 Google CSV</summary>
+          <pre id="profitRawPre" class="code-out"></pre>
+        </details>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

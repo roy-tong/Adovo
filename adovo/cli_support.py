@@ -23,7 +23,14 @@ from .pace.mandate import (
     submit_mandate_approval_request,
 )
 from .pace.proof_exporter import ProofExportError
+from .pace.agent_inbox import build_agent_inbox, render_prelaunch_preview_html
+from .pace.outreach_composer import OUTREACH_TEMPLATES, compose_audit_outreach, list_outreach_templates
+from .pace.pacing import PACING_SHAPES, build_pacing_plan
+from .pace.profit_signals import LOSS_POLICIES, export_profit_bidding_signals
+from .pace.readiness_audit import AUDIT_PRESETS, list_readiness_presets, run_async_deep_review, run_readiness_audit
 from .skill_assets import install_skill, skill_status
+
+PLG_COMMANDS = ("checkup", "pacing", "inbox", "export-profit-signals")
 
 EXIT_OK = 0
 EXIT_BUSINESS_REJECTED = 1
@@ -110,6 +117,39 @@ def register_support_parsers(sub: argparse._SubParsersAction) -> None:
     sk_sub.add_parser("path")
     sk_inst = sk_sub.add_parser("install")
     sk_inst.add_argument("--target", required=True)
+
+
+def register_plg_parsers(sub: argparse._SubParsersAction) -> None:
+    p_chk = sub.add_parser("checkup", help="Zero-login 8-check readiness audit (5 presets or live URL) + optional Audit-First outreach draft")
+    p_chk.add_argument("--preset", choices=tuple(AUDIT_PRESETS), default="")
+    p_chk.add_argument("--url", default="")
+    p_chk.add_argument("--channel", default="meta")
+    p_chk.add_argument("--currency", default="USD")
+    p_chk.add_argument("--list-presets", action="store_true")
+    p_chk.add_argument("--outreach", choices=("", *tuple(OUTREACH_TEMPLATES)), default="")
+    p_chk.add_argument("--prospect", default="品牌增长负责人")
+    p_chk.add_argument("--deep-review", action="store_true")
+
+    p_pac = sub.add_parser("pacing", help="Exact-integer Hamilton 1-90 day budget pacing schedule with anti-fragmentation rollover")
+    p_pac.add_argument("--budget-minor", type=int, required=True)
+    p_pac.add_argument("--currency", default="USD")
+    p_pac.add_argument("--days", type=int, default=14)
+    p_pac.add_argument("--shape", choices=PACING_SHAPES, default="ramp")
+    p_pac.add_argument("--primary-channel", default="meta")
+    p_pac.add_argument("--secondary-channel", default="")
+    p_pac.add_argument("--secondary-share-pct", type=float, default=0.0)
+    p_pac.add_argument("--target-cac-minor", type=int, default=None)
+    p_pac.add_argument("--readiness-score", type=int, default=None)
+
+    p_inb = sub.add_parser("inbox", help="Assemble Draft-First Agent Inbox (Before/After/Delta/Why cards) and optional read-only preview HTML")
+    p_inb.add_argument("--preview-out", default="", help="Write standalone strict-CSP read-only HTML preview sheet")
+
+    p_prf = sub.add_parser("export-profit-signals", help="Export matured per-order verified gross profit for Meta CAPI & Google Offline Profit Bidding")
+    p_prf.add_argument("--orders", required=True, help="JSON file containing storefront_orders array (or object with storefront_orders)")
+    p_prf.add_argument("--as-of", default="")
+    p_prf.add_argument("--loss-policy", choices=LOSS_POLICIES, default="clamp_zero")
+    p_prf.add_argument("--conversion-name", default="Adovo_Verified_Gross_Profit")
+    p_prf.add_argument("--csv-out", default="", help="Optional path to write Google Ads Offline Profit CSV")
 
 
 def _emit(payload: Dict[str, Any]) -> None:
@@ -252,6 +292,70 @@ def handle_skill_cli(args: argparse.Namespace) -> int:
         _emit(install_skill(args.target))
         return EXIT_OK
     raise CliUsageError("unsupported skill operation %r" % args.skill_op)
+
+
+def handle_plg_cli(store: Any, args: argparse.Namespace) -> int:
+    if args.cmd == "checkup":
+        if args.list_presets:
+            _emit({"presets": list_readiness_presets(), "outreach_templates": list_outreach_templates()})
+            return EXIT_OK
+        preset = args.preset or ("" if args.url else "shopify-dtc-bleed")
+        rep = run_readiness_audit(
+            store,
+            preset_id=preset or None,
+            url=args.url or None,
+            channel=args.channel,
+            currency=args.currency,
+        )
+        if args.deep_review:
+            rep["deep_review"] = run_async_deep_review(rep)
+        if args.outreach:
+            rep["outreach_draft"] = compose_audit_outreach(rep, template_id=args.outreach, prospect_name=args.prospect)
+        _emit(rep)
+        return EXIT_OK if rep["verdict"] in ("PASS", "PASS_WITH_GAP") else EXIT_BUSINESS_REJECTED
+    if args.cmd == "pacing":
+        sec = (
+            [{"channel": args.secondary_channel, "share_pct": args.secondary_share_pct}]
+            if args.secondary_channel and args.secondary_share_pct > 0
+            else None
+        )
+        plan = build_pacing_plan(
+            total_budget_minor=args.budget_minor,
+            currency=args.currency,
+            days=args.days,
+            shape=args.shape,
+            primary_channel=args.primary_channel,
+            secondary_channels=sec,
+            target_nc_cac_minor=args.target_cac_minor,
+            readiness_score=args.readiness_score,
+        )
+        _emit(plan)
+        return EXIT_OK if plan["verdict"] in ("PASS", "PASS_WITH_GAP") else EXIT_BUSINESS_REJECTED
+    if args.cmd == "inbox":
+        inb = build_agent_inbox(store)
+        if args.preview_out:
+            out_path = Path(args.preview_out).expanduser().resolve()
+            out_path.write_text(render_prelaunch_preview_html(inb), encoding="utf-8")
+            inb["preview_written"] = str(out_path)
+        _emit(inb)
+        return EXIT_OK
+    if args.cmd == "export-profit-signals":
+        raw = _read_json_file(args.orders)
+        orders = raw.get("storefront_orders", []) if isinstance(raw, dict) else raw
+        doc = export_profit_bidding_signals(
+            store,
+            storefront_orders=orders,
+            as_of_date=args.as_of or None,
+            loss_order_policy=args.loss_policy,
+            conversion_name=args.conversion_name,
+        )
+        if args.csv_out:
+            csv_path = Path(args.csv_out).expanduser().resolve()
+            csv_path.write_text(doc["google_offline_csv"], encoding="utf-8")
+            doc["csv_written"] = str(csv_path)
+        _emit(doc)
+        return EXIT_OK
+    raise CliUsageError("unsupported command %r" % args.cmd)
 
 
 def emit_cli_error(exc: Exception) -> int:

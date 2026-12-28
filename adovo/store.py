@@ -165,6 +165,27 @@ class PaceStore:
             if recorded_hash != actual_hash:
                 errors.append("hash tamper detected at seq %d" % idx)
             expected_prev = str(recorded_hash)
+        withdrawn_ledgers = set()
+        for artifact in self.list_artifacts("decisions"):
+            decision = self.load_artifact("decisions", artifact["artifact_id"])
+            if decision.get("decision") == "WITHDRAW_RECOMMENDATIONS" and decision.get("status") == "ACTIVE":
+                withdrawn_ledgers.add(str(decision.get("ledger_id") or ""))
+        ledgers = {}
+        for artifact in self.list_artifacts("ledgers"):
+            ledger = self.load_artifact("ledgers", artifact["artifact_id"])
+            ledgers[ledger["ledger_id"]] = ledger
+        for ledger in ledgers.values():
+            parent_id = str(ledger.get("supersedes_ledger_id") or "")
+            if parent_id and parent_id in ledgers and ledgers[parent_id].get("superseded_by_ledger_id") != ledger["ledger_id"]:
+                errors.append("incomplete ledger transition at %s" % ledger["ledger_id"])
+        for artifact in self.list_artifacts("exports"):
+            feedback = self.load_artifact("exports", artifact["artifact_id"])
+            if feedback.get("schema") != "adovo.diagnostic-feedback/1" or feedback.get("status") != "ACTIVE":
+                continue
+            ledger_id = str(feedback.get("ledger_id") or "")
+            ledger = ledgers.get(ledger_id) or {}
+            if ledger_id in withdrawn_ledgers or ledger.get("status") == "SUPERSEDED" or ledger.get("superseded_by_ledger_id"):
+                errors.append("active recommendation on withdrawn ledger %s" % ledger_id)
         return {"valid": len(errors) == 0, "count": len(lines), "errors": errors}
 
     def save_artifact(self, subdir: str, artifact_id: str, payload: Dict[str, Any]) -> Path:

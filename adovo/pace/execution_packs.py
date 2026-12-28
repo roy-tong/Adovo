@@ -13,6 +13,37 @@ from .creative_rights import assert_no_embedded_secrets, evaluate_creative_right
 
 ACCOUNT_REQUIRED_FIELDS = ("account_id",)
 RIGHTS_EVIDENCE_MIN_BYTES = 1
+DEFAULT_CREATIVE_ENHANCEMENT_LOCK: Dict[str, bool] = {
+    "allow_auto_crop": False,
+    "allow_text_generation": False,
+    "allow_music_overlay": False,
+    "allow_visual_touchups": False,
+}
+DEFAULT_MULTI_ASPECT_RATIOS = ("1:1", "4:5", "9:16")
+
+
+def _normalize_enhancement_lock(raw: Any) -> Dict[str, bool]:
+    lock = dict(DEFAULT_CREATIVE_ENHANCEMENT_LOCK)
+    if isinstance(raw, Mapping):
+        for k in lock:
+            if k in raw:
+                lock[k] = bool(raw[k])
+    return lock
+
+
+def _check_aspect_ratio_group(options: Mapping[str, Any]) -> Dict[str, Any]:
+    required = [str(r).strip() for r in (options.get("required_aspect_ratios") or ()) if str(r).strip()]
+    supplied = [str(r).strip() for r in (options.get("supplied_aspect_ratios") or ()) if str(r).strip()]
+    if not required:
+        return {"enforced": False, "required": [], "supplied": supplied, "missing": [], "status": "NOT_APPLICABLE"}
+    missing = [r for r in required if r not in set(supplied)]
+    return {
+        "enforced": True,
+        "required": required,
+        "supplied": supplied,
+        "missing": missing,
+        "status": "COMPLETE" if not missing else "MISSING_RATIOS",
+    }
 
 
 def _rights_records(store: PaceStore) -> List[Dict[str, Any]]:
@@ -31,6 +62,9 @@ def _channel_fields(channel: str, arm: Mapping[str, Any], objective: str, option
         "landing_url": arm["tagged_url"],
         "creative_format": arm["creative_format"],
         "conversion_event": options.get("conversion_event", "new_customer_order" if objective == "sales" else objective),
+        "preserve_post_id": str(options.get("preserve_post_id") or arm.get("preserve_post_id") or ""),
+        "creative_enhancement_lock": _normalize_enhancement_lock(options.get("creative_enhancement_lock")),
+        "aspect_ratio_group": _check_aspect_ratio_group(options),
     }
     specific: Dict[str, Any] = {
         "wechat_official": {"placement": "微信公众号", "miniprogram_appid": options.get("miniprogram_appid", ""), "follow_attribution_required": True},
@@ -87,7 +121,10 @@ def build_native_execution_pack(
             "platform_fields": fields,
         })
     rights_errors = sum(1 for item in rights_findings if item["rights"]["verdict"] != "PASS")
-    errors = len(missing_settings)
+    aspect_errors = sum(
+        1 for row in rows if row["platform_fields"].get("aspect_ratio_group", {}).get("status") == "MISSING_RATIOS"
+    )
+    errors = len(missing_settings) + aspect_errors
     status = "READY_FOR_OPERATOR_EXECUTION" if errors == 0 and rights_errors == 0 else "BLOCKED_MISSING_PREREQUISITES"
     core = {
         "plan_id": plan_id, "plan_sha256": plan["plan_sha256"],
@@ -147,6 +184,15 @@ def record_execution_receipt(
             actual_strategies = sorted(actual.get("strategy_ids") or [])
             if actual_strategies and actual_strategies != sorted(expected["strategy_ids"]):
                 differences.append("strategy_ids_mismatch")
+            expected_post_id = str(expected["platform_fields"].get("preserve_post_id") or "")
+            if expected_post_id and str(actual.get("post_id") or actual.get("preserve_post_id") or "") != expected_post_id:
+                differences.append("preserve_post_id_mismatch")
+            expected_lock = expected["platform_fields"].get("creative_enhancement_lock") or {}
+            actual_lock = actual.get("creative_enhancement_lock")
+            if isinstance(actual_lock, Mapping):
+                for lock_key, allowed in expected_lock.items():
+                    if not allowed and bool(actual_lock.get(lock_key)):
+                        differences.append("creative_enhancement_lock_violated:%s" % lock_key)
         comparisons.append({
             "arm_id": arm_id, "remote_adset_id": (actual or {}).get("remote_adset_id"),
             "status": "MATCHED" if not differences else "MISMATCH", "differences": differences,

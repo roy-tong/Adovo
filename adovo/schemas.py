@@ -5,6 +5,7 @@ import hashlib
 import json
 import uuid
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Any, Dict, Sequence
 
 # Product-local schema URIs (must match ovo-lab/contracts/family-schemas.json 1:1)
@@ -21,6 +22,8 @@ SCHEMA_STOREFRONT_ORDER = "adovo.storefront-order/1"
 SCHEMA_ATTRIBUTION_LEDGER = "adovo.attribution-ledger/1"
 SCHEMA_MEDIA_SPEND = "adovo.media-spend/1"
 SCHEMA_DIAGNOSTIC_FEEDBACK = "adovo.diagnostic-feedback/1"
+SCHEMA_RECOMMENDATION_WITHDRAWAL = "adovo.recommendation-withdrawal/1"
+SCHEMA_PERIOD_DECISION = "adovo.period-decision/1"
 SCHEMA_WORKSPACE_STATUS = "adovo.workspace-status/1"
 SCHEMA_FATIGUE_REPORT = "adovo.fatigue-report/1"
 SCHEMA_VIDEO_BRIEF = "adovo.video-brief/1"
@@ -48,6 +51,13 @@ SCHEMA_CREATIVE_REVIEW = "adovo.creative-review/1"
 SCHEMA_CREATIVE_DNA_LEDGER = "adovo.creative-dna-ledger/1"
 SCHEMA_FUNNEL_CREATIVE_DIAG = "adovo.funnel-creative-diagnosis/1"
 SCHEMA_CREATIVE_PLAYBOOK = "adovo.creative-playbook/1"
+
+# v2.2 REA-distilled pacing, readiness audit, outreach composer, draft-first Agent Inbox & POAS profit bidding signals
+SCHEMA_PACING_PLAN = "adovo.pacing-plan/1"
+SCHEMA_READINESS_AUDIT = "adovo.readiness-audit/1"
+SCHEMA_OUTREACH_DRAFT = "adovo.outreach-draft/1"
+SCHEMA_AGENT_INBOX = "adovo.agent-inbox/1"
+SCHEMA_PROFIT_SIGNAL_EXPORT = "adovo.profit-signal-export/1"
 
 # Family-level schema URIs emitted by family_bridge & proof_exporter
 FAMILY_SCHEMA_TASK_STATE = "ovo.task-state/1"
@@ -84,6 +94,7 @@ ADOVO_TO_CANONICAL_LIFECYCLE: Dict[str, str] = {
     "audited": "ready",
     "experimenting": "running",
     "match_blocked": "needs_input",
+    "reconciliation_blocked": "needs_input",
     "awaiting_stage_signoff": "needs_review",
     "guard_paused": "paused",
     "maturing": "partial",
@@ -133,3 +144,26 @@ def assert_same_currency(currencies: Sequence[str], context: str = "ledger") -> 
     if len(unique) > 1:
         raise ValueError("cross-currency aggregation refused in %s: %s" % (context, ", ".join(unique)))
     return unique[0]
+
+
+def currency_minor_unit(currency: str) -> int:
+    return 0 if require_currency(currency) == "JPY" else 2
+
+
+def minor_to_major(value_minor: int, currency: str) -> Any:
+    require_minor_int(value_minor, "value_minor", allow_negative=True)
+    exponent = currency_minor_unit(currency)
+    major = Decimal(value_minor) / (Decimal(10) ** exponent)
+    if exponent == 0:
+        return int(major)
+    value = float(major)
+    if Decimal(str(value)) != major:
+        raise ValueError("amount cannot be represented exactly for platform export")
+    return value
+
+
+def format_major(value_minor: int, currency: str) -> str:
+    require_minor_int(value_minor, "value_minor", allow_negative=True)
+    exponent = currency_minor_unit(currency)
+    major = Decimal(value_minor) / (Decimal(10) ** exponent)
+    return ("%.*f" % (exponent, major))

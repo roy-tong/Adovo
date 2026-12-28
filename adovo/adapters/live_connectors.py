@@ -509,24 +509,11 @@ def normalize_google_search_terms(results: Sequence[Mapping[str, Any]], *, curre
     return out
 
 
-def normalize_stripe_settlements(payload: Mapping[str, Any]) -> Dict[str, Dict[str, int]]:
-    """Convert Stripe refunds & disputes API payload into gateway_settlements keyed by storefront order_id."""
-    settlements: Dict[str, Dict[str, int]] = {}
-    for ref in payload.get("refunds") or []:
-        meta = ref.get("metadata") or {}
-        oid = str(meta.get("order_id") or ref.get("charge") or "").strip()
-        if not oid:
-            continue
-        entry = settlements.setdefault(oid, {"refunded_minor": 0, "chargeback_minor": 0, "fee_minor": 0})
-        entry["refunded_minor"] += int(ref.get("amount") or 0)
-    for disp in payload.get("disputes") or []:
-        meta = disp.get("metadata") or {}
-        oid = str(meta.get("order_id") or disp.get("charge") or "").strip()
-        if not oid:
-            continue
-        entry = settlements.setdefault(oid, {"refunded_minor": 0, "chargeback_minor": 0, "fee_minor": 0})
-        entry["chargeback_minor"] += int(disp.get("amount") or 0)
-    return settlements
+def normalize_stripe_settlements(payload: Mapping[str, Any]) -> Dict[str, Any]:
+    """Convert Stripe events into order-keyed settlements with explicit open and unmatched items."""
+    from .settlement_accounting import normalize_stripe_settlements as normalize
+
+    return normalize(payload)
 
 
 def build_channel_adapter(

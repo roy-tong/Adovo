@@ -1,4 +1,4 @@
-"""OVO Family contract bridges: Verovo CPAO usage, Askovo/Growovo/Folovo feedback, TaskLedger projections."""
+"""OVO Family bridges: Verovo recalculation, Resovo decision impacts, feedback and TaskLedger projections."""
 from __future__ import annotations
 
 import hashlib
@@ -13,11 +13,15 @@ from ..schemas import (
     FAMILY_SCHEMA_TASK_STATE,
     SCHEMA_DIAGNOSTIC_FEEDBACK,
     SCHEMA_MEDIA_SPEND,
+    SCHEMA_RECOMMENDATION_WITHDRAWAL,
+    canonical_sha256,
+    currency_minor_unit,
     make_id,
     utc_now_iso,
 )
 from ..store import PaceStore
 from .mandate import load_mandate_for_planning
+from .period_decisions import active_withdrawal_decision, ensure_event, record_withdrawal_decision
 
 
 def export_verovo_economics_bundle(
@@ -88,12 +92,23 @@ def export_verovo_economics_bundle(
         "task_id": task_id,
         "run_id": run_id,
         "ledger_id": ledger_id,
+        "plan_id": ledger["plan_id"],
+        "period_id": ledger.get("period_id") or "%s:%s" % (ledger["plan_id"], str(ledger.get("as_of_date") or "")[:10]),
+        "account_id": ledger.get("account_id") or mandate["mandate_id"],
+        "minor_unit": int(ledger.get("minor_unit") if ledger.get("minor_unit") is not None else currency_minor_unit(ledger["currency"])),
         "mandate_id": mandate["mandate_id"],
         "currency": ledger["currency"],
         "total_media_spend_minor": ledger["summary"]["total_ad_spend_minor"],
         "verified_new_customers": ledger["summary"]["total_verified_new_customers"],
         "verified_gross_profit_minor": ledger["summary"]["total_verified_gross_profit_minor"],
+        "verified_new_customer_profit_minor": ledger["summary"].get("total_new_customer_profit_minor", ledger["summary"]["total_verified_gross_profit_minor"]),
+        "pending_customer_contribution_minor": ledger["summary"].get("total_pending_customer_contribution_minor", 0),
         "cohort_state": ledger["cohort_state"],
+        "ledger_revision": int(ledger.get("revision") or 1),
+        "supersedes_ledger_id": ledger.get("supersedes_ledger_id"),
+        "ledger_input_fingerprint": ledger.get("input_fingerprint", ""),
+        "order_lines": ledger.get("order_lines") or [],
+        "reconciliation_issues": ledger.get("reconciliation_issues") or [],
         "by_pain": ledger["by_pain"],
         "created_at": now,
     }
@@ -123,9 +138,27 @@ def export_diagnostic_feedback(
     ledger_id: str,
     mandate_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Generate reverse diagnostic feedback for Askovo (pain chain), Folovo (PDP/content), and Growovo (organic)."""
+    """Generate evidence-gated diagnostic feedback for Resovo, Folovo and Growovo."""
+    from .attribution_ledger import recover_ledger_transitions
+
+    recover_ledger_transitions(store)
     mandate = load_mandate_for_planning(store, mandate_id)
     ledger = store.load_artifact("ledgers", ledger_id)
+    decision = active_withdrawal_decision(store, ledger_id)
+    if decision:
+        supersede_ledger_recommendations(store, ledger_id=ledger_id, change_id=decision["change_id"], reason=decision["reason"], impact=decision)
+        for artifact in store.list_artifacts("exports"):
+            feedback = store.load_artifact("exports", artifact["artifact_id"])
+            if feedback.get("schema") == SCHEMA_DIAGNOSTIC_FEEDBACK and feedback.get("ledger_id") == ledger_id:
+                ensure_event(store, "family.feedback_exported", {"feedback_id": feedback["feedback_id"]})
+                return feedback
+    for artifact in store.list_artifacts("exports"):
+        existing = store.load_artifact("exports", artifact["artifact_id"])
+        if existing.get("schema") == SCHEMA_DIAGNOSTIC_FEEDBACK and existing.get("ledger_id") == ledger_id and existing.get("status") == "ACTIVE":
+            ensure_event(store, "family.feedback_exported", {"feedback_id": existing["feedback_id"]})
+            return existing
+    if ledger.get("status") == "SUPERSEDED" or ledger.get("superseded_by_ledger_id"):
+        raise ValueError("superseded ledger cannot issue new recommendations: %s" % ledger_id)
     target_cac = int(mandate["targets"]["target_nc_cac_minor"])
     min_poas = float(mandate["targets"]["min_poas_x100"]) / 100.0
 
@@ -142,18 +175,40 @@ def export_diagnostic_feedback(
         cac = t3["verified_nc_cac_minor"]
         poas = t3["verified_poas"]
 
-        if cac is not None and poas is not None and cac <= target_cac and poas >= min_poas:
+        minimum_samples = int(mandate["targets"].get("min_matured_new_customers", 2))
+        weak_economics = t3["verified_new_customers"] == 0 or (poas is not None and poas < min_poas)
+        if row.get("cohort_state", ledger["cohort_state"]) == "UNRECONCILED" or t3["cohort_state"] == "UNRECONCILED":
+            classification = "RECONCILIATION_REQUIRED"
+            askovo_action = "Keep commercial conclusions unchanged until order and settlement differences are resolved."
+            folovo_growovo_action = "Hold budget and content changes; inspect the order difference table first."
+        elif t3["cohort_state"] == "MATURING":
+            classification = "WAIT_FOR_MATURATION"
+            askovo_action = "Keep the hypothesis open until the refund window and order-time evidence are complete."
+            folovo_growovo_action = "Do not scale or retire this arm before cohort maturation."
+        elif int(t3.get("unknown_first_order_orders") or 0) > 0:
+            classification = "NEW_CUSTOMER_EVIDENCE_REQUIRED"
+            askovo_action = "Total contribution remains usable; new-customer conclusions wait for first-purchase evidence."
+            folovo_growovo_action = "Hold scale decisions until buyer identity coverage is complete."
+        elif t3["verified_new_customers"] == 1:
+            classification = "OBSERVE_MORE"
+            askovo_action = "One converted customer is an observation, not enough evidence to locate a bottleneck or scale."
+            folovo_growovo_action = "Keep the current budget and collect another matured outcome."
+        elif cac is not None and poas is not None and t3["verified_new_customers"] >= minimum_samples and cac <= target_cac and poas >= min_poas:
             classification = "SCALE_WINNER"
             askovo_action = "Promote pain_node_id=%s commercial evidence to observed paid conversion; prioritize product roadmap." % row["pain_node_id"]
             folovo_growovo_action = "Compile comparison SEO/GEO page in Folovo and syndicate winning pain hook to Growovo community/outbound."
-        elif ctr >= 0.015 and (t3["verified_new_customers"] == 0 or (poas is not None and poas < min_poas)):
+        elif ctr >= 0.015 and weak_economics and int(t2["add_to_cart"]) > int(t2["initiated_checkout"]):
             classification = "STOREFRONT_CHECKOUT_BOTTLENECK"
-            askovo_action = "High ad CTR (%.2f%%) but weak net checkout conversion; run Askovo PDP/checkout friction & pricing validation." % (ctr * 100.0)
-            folovo_growovo_action = "Rewrite storefront PDP hero & shipping/trust block in Folovo before spending more media budget."
+            askovo_action = "Observed add-to-cart to checkout drop-off supports a focused checkout friction review."
+            folovo_growovo_action = "Review the checkout and shipping promise while holding other experiment variables constant."
+        elif weak_economics:
+            classification = "UNIT_ECONOMICS_REVIEW"
+            askovo_action = "Review refunds, fulfilment, payment fees and media cost before naming a customer pain or page cause."
+            folovo_growovo_action = "Hold expansion and inspect the order-level contribution drivers."
         else:
-            classification = "PAIN_FALSIFIED"
-            askovo_action = "Low hook engagement (CTR %.2f%%) and poor unit economics; record counter-evidence on pain_node_id=%s." % (ctr * 100.0, row["pain_node_id"])
-            folovo_growovo_action = "Retire angle from paid rotation and outbound templates."
+            classification = "PAIN_REVIEW_REQUIRED"
+            askovo_action = "CTR %.2f%% and current economics require more evidence; they do not falsify pain_node_id=%s." % (ctr * 100.0, row["pain_node_id"])
+            folovo_growovo_action = "Keep the angle under review rather than retiring it from a proxy metric."
 
         signals.append(
             {
@@ -161,6 +216,8 @@ def export_diagnostic_feedback(
                 "arm_id": row["arm_id"],
                 "channel": row["channel"],
                 "classification": classification,
+                "decision_status": "ACTIVE",
+                "scale_eligible": classification == "SCALE_WINNER",
                 "observed_ctr": round(ctr, 4),
                 "add_to_cart": t2["add_to_cart"],
                 "verified_new_customers": t3["verified_new_customers"],
@@ -178,12 +235,115 @@ def export_diagnostic_feedback(
         "ledger_id": ledger_id,
         "plan_id": ledger["plan_id"],
         "cohort_state": ledger["cohort_state"],
+        "status": "ACTIVE",
         "signals": signals,
         "created_at": utc_now_iso(),
     }
     store.save_artifact("exports", feedback_id, doc)
-    store.append_event("family.feedback_exported", {"feedback_id": feedback_id, "signal_count": len(signals)})
+    if decision:
+        supersede_ledger_recommendations(store, ledger_id=ledger_id, change_id=decision["change_id"], reason=decision["reason"], impact=decision)
+        doc = store.load_artifact("exports", feedback_id)
+    ensure_event(store, "family.feedback_exported", {"feedback_id": feedback_id})
     return doc
+
+
+def supersede_ledger_recommendations(
+    store: PaceStore,
+    *,
+    ledger_id: str,
+    change_id: str,
+    reason: str,
+    impact: Optional[Dict[str, Any]] = None,
+) -> List[Dict[str, Any]]:
+    """Preserve old feedback while withdrawing its scale advice and flagging every other signal for review."""
+    record_withdrawal_decision(store, ledger_id=ledger_id, change_id=change_id, reason=reason, impact=impact)
+    withdrawals: List[Dict[str, Any]] = []
+    for artifact in store.list_artifacts("exports"):
+        feedback = store.load_artifact("exports", artifact["artifact_id"])
+        if feedback.get("schema") != SCHEMA_DIAGNOSTIC_FEEDBACK or feedback.get("ledger_id") != ledger_id:
+            continue
+        withdrawal_id = "wdw_" + canonical_sha256({"feedback_id": feedback["feedback_id"], "change_id": change_id})[:20]
+        if feedback.get("status") == "SUPERSEDED":
+            if feedback.get("superseded_by_change_id") != change_id:
+                continue
+            try:
+                withdrawal = store.load_artifact("exports", withdrawal_id)
+            except FileNotFoundError:
+                changed_signals = [{
+                    "arm_id": signal.get("arm_id"),
+                    "previous_classification": signal.get("previous_classification") or signal.get("classification"),
+                    "decision_status": signal.get("decision_status"),
+                } for signal in feedback.get("signals") or []]
+                withdrawal = {
+                    "schema": SCHEMA_RECOMMENDATION_WITHDRAWAL,
+                    "withdrawal_id": withdrawal_id,
+                    "feedback_id": feedback["feedback_id"],
+                    "ledger_id": ledger_id,
+                    "change_id": change_id,
+                    "reason": reason,
+                    "signals": changed_signals,
+                    "external_action_executed": False,
+                    "created_at": utc_now_iso(),
+                }
+                store.save_artifact("exports", withdrawal_id, withdrawal)
+            ensure_event(store, "family.recommendation_withdrawn", {"ledger_id": ledger_id, "feedback_id": feedback["feedback_id"], "change_id": change_id})
+            withdrawals.append(withdrawal)
+            continue
+        changed_signals = []
+        for signal in feedback.get("signals") or []:
+            previous = signal.get("classification")
+            signal["previous_classification"] = previous
+            if signal.get("scale_eligible") or previous == "SCALE_WINNER":
+                signal["classification"] = "SCALE_WITHDRAWN"
+                signal["decision_status"] = "WITHDRAWN"
+                signal["scale_eligible"] = False
+            else:
+                signal["decision_status"] = "REVIEW_REQUIRED"
+            signal["withdrawal_reason"] = reason
+            changed_signals.append({"arm_id": signal.get("arm_id"), "previous_classification": previous, "decision_status": signal["decision_status"]})
+        feedback["status"] = "SUPERSEDED"
+        feedback["superseded_by_change_id"] = change_id
+        feedback["superseded_at"] = utc_now_iso()
+        store.save_artifact("exports", feedback["feedback_id"], feedback)
+        withdrawal = {
+            "schema": SCHEMA_RECOMMENDATION_WITHDRAWAL,
+            "withdrawal_id": withdrawal_id,
+            "feedback_id": feedback["feedback_id"],
+            "ledger_id": ledger_id,
+            "change_id": change_id,
+            "reason": reason,
+            "signals": changed_signals,
+            "external_action_executed": False,
+            "created_at": utc_now_iso(),
+        }
+        store.save_artifact("exports", withdrawal_id, withdrawal)
+        ensure_event(store, "family.recommendation_withdrawn", {"ledger_id": ledger_id, "feedback_id": feedback["feedback_id"], "change_id": change_id})
+        withdrawals.append(withdrawal)
+    return withdrawals
+
+
+def apply_decision_impact(store: PaceStore, impact: Dict[str, Any]) -> Dict[str, Any]:
+    """Consume a versioned Resovo or Verovo change document through its JSON contract."""
+    schema = str(impact.get("schema") or "")
+    if schema not in ("resovo.decision-impact/1", "verovo.period-recalculation/1"):
+        raise ValueError("unsupported decision impact schema %r" % schema)
+    if impact.get("recommendation_withdrawal_required") is not True:
+        return {"withdrawn_feedback": 0, "withdrawals": [], "external_action_executed": False}
+    source = impact.get("source") if isinstance(impact.get("source"), dict) else {}
+    previous = str(impact.get("previous_ledger_id") or source.get("previous_ref") or "")
+    current = str(impact.get("current_ledger_id") or source.get("source_ref") or "")
+    ledger_ids = {previous, current}
+    ledger_ids.discard("")
+    withdrawals = []
+    for ledger_id in sorted(ledger_ids):
+        withdrawals.extend(supersede_ledger_recommendations(
+            store,
+            ledger_id=ledger_id,
+            change_id=str(impact.get("impact_id") or impact.get("recalculation_id") or impact.get("change_id") or "external-change"),
+            reason="upstream_evidence_changed",
+            impact=impact,
+        ))
+    return {"withdrawn_feedback": len(withdrawals), "withdrawals": withdrawals, "external_action_executed": False}
 
 
 def _task_state_id(value: str) -> str:

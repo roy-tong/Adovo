@@ -23,11 +23,21 @@ from .adapters.importers import (
 from .adapters.live_probe import probe_storefront_url
 from .adapters.notifier import dispatch_guard_alert
 from .demo import run_crossborder_demo
+from .pace.agent_inbox import build_agent_inbox, render_prelaunch_preview_html
 from .pace.cross_channel import apply_approved_rebalance, compute_cross_channel_rebalance
 from .pace.channel_strategy import build_scenario_comparison
 from .pace.channel_strategy import get_channel_playbook
 from .pace.execution_packs import build_native_execution_pack, record_execution_receipt
 from .pace.outcomes import ingest_outcome_bundle
+from .pace.outreach_composer import compose_audit_outreach, list_outreach_templates
+from .pace.pacing import build_pacing_plan
+from .pace.profit_signals import export_profit_bidding_signals
+from .pace.readiness_audit import (
+    DEEP_REVIEW_TIMEOUT_MS,
+    list_readiness_presets,
+    run_async_deep_review,
+    run_readiness_audit,
+)
 from .pace.creative_intelligence import (
     build_review_rubric,
     check_creative_dna_diversity,
@@ -65,6 +75,25 @@ from .report_html import render_executive_html_report
 from .store import PaceStore
 
 ASSETS_DIR = Path(__file__).resolve().parent / "assets"
+STATIC_DIR = ASSETS_DIR / "static"
+STRICT_CSP = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self'; "
+    "img-src 'self' data:; "
+    "font-src 'self'; "
+    "connect-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'; "
+    "frame-ancestors 'none'"
+)
+_STATIC_MIME = {
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".json": "application/json; charset=utf-8",
+}
 
 
 class AdovoConsoleApp:
@@ -123,9 +152,74 @@ class AdovoConsoleApp:
             "latest_approval": latest_approval,
         }
 
+    def _latest_readiness_audit(self) -> Optional[Dict[str, Any]]:
+        exports = self.store.list_artifacts("exports")
+        for row in reversed(exports):
+            if row["artifact_id"].startswith("rda_"):
+                return self.store.load_artifact("exports", row["artifact_id"])
+        return None
+
     def handle_api(self, path: str, body: Dict[str, Any]) -> Dict[str, Any]:
         if path == "/api/portfolio-scenarios":
             return build_scenario_comparison(**body)
+        if path in ("/api/campaign-pacing", "/api/campaigns/simulate"):
+            params = dict(body)
+            if params.get("readiness_score") is None:
+                latest_audit = self._latest_readiness_audit()
+                if latest_audit is not None:
+                    params["readiness_score"] = int(latest_audit.get("score", 0))
+            return build_pacing_plan(**params)
+        if path in ("/api/readiness-audit", "/api/audit/run"):
+            return run_readiness_audit(self.store, **body)
+        if path == "/api/audit/deep-review":
+            audit_report = body.get("audit_report")
+            if audit_report is None and body.get("audit_id"):
+                audit_report = self.store.load_artifact("exports", str(body["audit_id"]))
+            if audit_report is None:
+                audit_report = self._latest_readiness_audit() or {}
+            timeout_ms = int(body.get("timeout_ms") or DEEP_REVIEW_TIMEOUT_MS)
+            return run_async_deep_review(audit_report, timeout_ms=timeout_ms)
+        if path == "/api/audit/outreach":
+            params = dict(body)
+            audit_report = params.pop("audit_report", None)
+            audit_id = params.pop("audit_id", None)
+            if audit_report is None and audit_id:
+                audit_report = self.store.load_artifact("exports", str(audit_id))
+            if audit_report is None:
+                audit_report = self._latest_readiness_audit()
+            if audit_report is None:
+                audit_report = run_readiness_audit(self.store, preset_id="shopify-dtc-bleed")
+            return compose_audit_outreach(audit_report, **params)
+        if path == "/api/export-profit-signals":
+            orders = body.get("storefront_orders")
+            if not orders:
+                orders = [
+                    {
+                        "order_id": "ORD-1001", "ordered_at": "2026-12-01T10:00:00Z", "currency": "USD", "financial_status": "paid",
+                        "gross_paid_minor": 22900, "refunded_minor": 0, "chargeback_minor": 0,
+                        "is_first_order": True, "fbclid": "fb.1.demo1001", "gclid": "gclid_demo_1001",
+                        "customer_email": "alice@example.com",
+                    },
+                    {
+                        "order_id": "ORD-1002", "ordered_at": "2026-12-03T14:30:00Z", "currency": "USD", "financial_status": "paid",
+                        "gross_paid_minor": 22900, "refunded_minor": 3000, "chargeback_minor": 0,
+                        "is_first_order": True, "fbclid": "fb.1.demo1002", "gclid": "gclid_demo_1002",
+                        "customer_email": "bob@example.com",
+                    },
+                    {
+                        "order_id": "ORD-1003", "ordered_at": "2026-12-27T08:00:00Z", "currency": "USD", "financial_status": "paid",
+                        "gross_paid_minor": 22900, "refunded_minor": 0, "chargeback_minor": 0,
+                        "is_first_order": True, "customer_email": "recent_maturing@example.com",
+                    },
+                ]
+            return export_profit_bidding_signals(
+                self.store,
+                storefront_orders=orders,
+                as_of_date=body.get("as_of_date") or "2026-12-28T00:00:00Z",
+                new_customers_only=bool(body.get("new_customers_only", True)),
+                loss_order_policy=str(body.get("loss_order_policy") or "clamp_zero"),
+                conversion_name=str(body.get("conversion_name") or "Adovo_Verified_Gross_Profit"),
+            )
         if path == "/api/channel-playbook":
             return get_channel_playbook(str(body.get("channel") or ""), objective=str(body.get("objective") or "sales"))
         if path == "/api/native-execution-pack":
@@ -356,6 +450,10 @@ def create_server(
     app = AdovoConsoleApp(workspace=workspace, preload_demo=preload_demo)
     html_bytes = (ASSETS_DIR / "console.html").read_bytes()
     workbench_bytes = (ASSETS_DIR / "workbench.html").read_bytes()
+    audit_path = ASSETS_DIR / "audit.html"
+    audit_bytes = audit_path.read_bytes() if audit_path.is_file() else html_bytes
+    inbox_path = ASSETS_DIR / "inbox.html"
+    inbox_bytes = inbox_path.read_bytes() if inbox_path.is_file() else b"<h1>Inbox UI missing</h1>"
     pilot_html_path = ASSETS_DIR / "pilot.html"
     pilot_html_bytes = pilot_html_path.read_bytes() if pilot_html_path.is_file() else b"<h1>Pilot UI missing</h1>"
 
@@ -363,22 +461,62 @@ def create_server(
         def log_message(self, fmt: str, *args: Any) -> None:  # pragma: no cover
             return
 
-        def _send(self, code: int, ctype: str, raw: bytes) -> None:
+        def _send(self, code: int, ctype: str, raw: bytes, *, strict_csp: bool = False) -> None:
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(raw)))
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
+            if strict_csp:
+                self.send_header("Content-Security-Policy", STRICT_CSP)
             self.end_headers()
             self.wfile.write(raw)
+
+        def _serve_static(self, rel_name: str) -> None:
+            if not rel_name or "/" in rel_name or "\\" in rel_name or ".." in rel_name:
+                self._send(404, "application/json; charset=utf-8", b'{"error":"not_found"}', strict_csp=True)
+                return
+            candidate = (STATIC_DIR / rel_name).resolve()
+            try:
+                candidate.relative_to(STATIC_DIR.resolve())
+            except ValueError:
+                self._send(404, "application/json; charset=utf-8", b'{"error":"not_found"}', strict_csp=True)
+                return
+            if not candidate.is_file():
+                self._send(404, "application/json; charset=utf-8", b'{"error":"not_found"}', strict_csp=True)
+                return
+            ctype = _STATIC_MIME.get(candidate.suffix.lower(), "application/octet-stream")
+            self._send(200, ctype, candidate.read_bytes(), strict_csp=True)
 
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
             route = parsed.path
             qs = parse_qs(parsed.query)
-            if route in ("/", "/index.html", "/checkup"):
-                self._send(200, "text/html; charset=utf-8", html_bytes)
-            elif route == "/workbench":
-                self._send(200, "text/html; charset=utf-8", workbench_bytes)
+            if route in ("/", "/index.html"):
+                self._send(200, "text/html; charset=utf-8", html_bytes, strict_csp=True)
+            elif route in ("/audit", "/checkup"):
+                self._send(200, "text/html; charset=utf-8", audit_bytes, strict_csp=True)
+            elif route in ("/campaigns/new", "/app/campaigns/new", "/workbench"):
+                self._send(200, "text/html; charset=utf-8", workbench_bytes, strict_csp=True)
+            elif route == "/inbox":
+                self._send(200, "text/html; charset=utf-8", inbox_bytes, strict_csp=True)
+            elif route.startswith("/static/"):
+                self._serve_static(route[len("/static/"):])
+            elif route == "/inbox/preview":
+                preview_html = render_prelaunch_preview_html(build_agent_inbox(app.store))
+                self._send(200, "text/html; charset=utf-8", preview_html.encode("utf-8"), strict_csp=True)
+            elif route == "/api/agent-inbox":
+                self._send(200, "application/json; charset=utf-8", json.dumps(build_agent_inbox(app.store), ensure_ascii=False).encode("utf-8"), strict_csp=True)
+            elif route in ("/api/readiness-presets", "/api/audit/presets"):
+                payload = {
+                    "presets": list_readiness_presets(),
+                    "outreach_templates": list_outreach_templates(),
+                    "latest_audit": app._latest_readiness_audit(),
+                    "deep_review_timeout_ms": DEEP_REVIEW_TIMEOUT_MS,
+                }
+                self._send(200, "application/json; charset=utf-8", json.dumps(payload, ensure_ascii=False).encode("utf-8"), strict_csp=True)
             elif route == "/pilot":
                 self._send(200, "text/html; charset=utf-8", pilot_html_bytes)
             elif route == "/api/pilot/status":

@@ -77,6 +77,14 @@ BRANCH_SPECS: Dict[str, Dict[str, Any]] = {
                 "required": [_req("request", "object", non_empty=False)],
                 "json_required": ["request"],
             },
+            "pacing_plan": {
+                "required": [
+                    _req_alt("total_budget_minor", ("request.total_budget_minor", "total_budget_minor"), "integer"),
+                    _req_alt("currency", ("request.currency", "currency")),
+                    _req_alt("days", ("request.days", "days"), "integer"),
+                ],
+                "json_required": [],
+            },
         },
     },
     "adovo_reconcile": {
@@ -103,6 +111,10 @@ BRANCH_SPECS: Dict[str, Dict[str, Any]] = {
                              _req("payload.tracked_paid_orders_by_channel", "object")],
                 "json_required": ["payload"],
             },
+            "profit_signals": {
+                "required": [_req_alt("storefront_orders", ("payload.storefront_orders", "storefront_orders"), "array")],
+                "json_required": [],
+            },
         },
     },
     "adovo_export_family": {
@@ -120,6 +132,10 @@ BRANCH_SPECS: Dict[str, Dict[str, Any]] = {
             "proof_bundle": {"required": [_req("payload.out_dir")], "json_required": ["payload"]},
             "matrix_briefs": {"required": [_req("payload.feedback_id"), _req("payload.storefront_domain")], "json_required": ["payload"]},
             "vidovo_brief": {"required": [_req("payload.plan_id"), _req("payload.source_footage_ref")], "json_required": ["payload"]},
+            "profit_signals": {
+                "required": [_req_alt("storefront_orders", ("payload.storefront_orders", "storefront_orders"), "array")],
+                "json_required": [],
+            },
         },
     },
     "adovo_sync_upstream": {

@@ -61,7 +61,9 @@ from .pace.pilot_workflow import (
     summarize_memory_for_plan,
 )
 from .pace.proof_exporter import export_family_proof_bundle
+from .pace.outreach_composer import compose_audit_outreach
 from .pace.rbac_approval import record_role_approval
+from .pace.readiness_audit import run_readiness_audit
 from .pace.signal_audit import run_signal_audit
 from .store import PaceStore
 from .mcp_validation import (
@@ -136,12 +138,16 @@ ALL_MCP_TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "adovo_audit_signals",
-        "description": "Run 4-dimension cross-border tracking & storefront bleed audit or live storefront URL probe.",
+        "description": "Run 4-dimension cross-border tracking & storefront bleed audit, zero-login 8-check readiness audit (5 presets or live URL), or live storefront URL probe.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "workspace": {"type": "string"},
                 "probe_url": {"type": "string"},
+                "readiness_preset": {"type": "string", "description": "Zero-login readiness preset (shopify-dtc-bleed, oss-devtool-launch, wechat-mp-g3-leads, b2b-saas-stripe, apexrange-clean)"},
+                "readiness_url": {"type": "string", "description": "Run 8-check 0-100 readiness audit against a live URL"},
+                "include_outreach_template": {"type": "string", "description": "Optional outreach draft template_id (cold_email_zh, cold_email_en, x_dm_en, wechat_dm_zh)"},
+                "channel": {"type": "string", "default": "meta"},
                 "currency": {"type": "string", "default": "USD"},
                 "storefront_platform": {"type": "string", "default": "shopify"},
                 "brand_terms": {"type": "array", "items": {"type": "string"}},
@@ -362,6 +368,19 @@ def dispatch_tool_call(name: str, arguments: Dict[str, Any], *, profile: Optiona
             "human_approval_note": "Draft only. A separate explicit request and independent external approval are required; no token or signature was requested.",
         }
     if name == "adovo_audit_signals":
+        if arguments.get("readiness_preset") or arguments.get("readiness_url"):
+            rep = run_readiness_audit(
+                store,
+                preset_id=arguments.get("readiness_preset"),
+                url=arguments.get("readiness_url"),
+                channel=str(arguments.get("channel") or "meta"),
+                currency=str(arguments.get("currency") or "USD"),
+            )
+            if arguments.get("include_outreach_template"):
+                rep["outreach_draft"] = compose_audit_outreach(
+                    rep, template_id=str(arguments["include_outreach_template"])
+                )
+            return rep
         if arguments.get("probe_url"):
             res = probe_storefront_url(str(arguments["probe_url"]), store=store)
             res.pop("html_snapshot", None)

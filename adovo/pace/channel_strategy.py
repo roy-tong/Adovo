@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from ..schemas import LIVE_API_CHANNELS, require_currency, require_minor_int
 from ..verdicts import aggregate_checks
 from .channel_catalog import OBJECTIVES, get_playbook, list_playbooks, normalize_channel
+from .pacing import hamilton_allocate_integer
 
 OBJECTIVE_GUIDE: Dict[str, Dict[str, str]] = {
     "awareness": {
@@ -63,16 +64,9 @@ def get_channel_playbook(channel: str, *, objective: str = "sales") -> Dict[str,
 
 
 def _allocate_integer_budget(total: int, weighted: Sequence[Tuple[str, int]]) -> Dict[str, int]:
-    weight_sum = sum(weight for _, weight in weighted)
-    if total <= 0 or weight_sum <= 0:
+    if total <= 0:
         raise ValueError("positive budget and objective weights are required")
-    exact = [(channel, total * weight / float(weight_sum), weight) for channel, weight in weighted]
-    allocated = {channel: int(total * weight // weight_sum) for channel, weight in weighted}
-    remainder = total - sum(allocated.values())
-    order = sorted(exact, key=lambda item: (-(item[1] - int(item[1])), -item[2], item[0]))
-    for channel, _raw, _weight in order[:remainder]:
-        allocated[channel] += 1
-    return allocated
+    return hamilton_allocate_integer(total, weighted)
 
 
 def build_portfolio_strategy(

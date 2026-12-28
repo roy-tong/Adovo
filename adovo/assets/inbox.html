@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Adovo /inbox · Draft-First Agent 审批箱</title>
+  <link rel="stylesheet" href="/static/adovo-ui.css">
+  <script defer src="/static/inbox.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <strong>Adovo · Draft-First Agent 审批箱 (/inbox)</strong>
+      <span>Before → After | Delta | Why 结构化审签 · 严禁 Agent 自签或静默放量</span>
+    </div>
+    <nav class="nav-links" aria-label="控制台导航">
+      <a class="nav-link" href="/">总控制台</a>
+      <a class="nav-link" href="/audit">零登录体检</a>
+      <a class="nav-link" href="/campaigns/new">投放沙盘与工作台</a>
+      <a class="nav-link active" href="/inbox" aria-current="page">Agent 审批箱</a>
+      <a class="nav-link" href="/pilot">老板 5 步通关</a>
+      <a class="nav-link" href="/inbox/preview" target="_blank" rel="noopener">只读预审单 ↗</a>
+    </nav>
+  </header>
+  <main class="container">
+    <div class="page-head">
+      <div class="kicker">DRAFT-FIRST GOVERNANCE · INDEPENDENT ED25519 AUTHORITY · STRICT CSP</div>
+      <h1>所有待激活计划、调仓与执行包，看清前后金额和业务依据再放权。</h1>
+      <p>任何新建计划默认 <code>PAUSED</code>；浏览或分享审批箱绝不会直接激活消耗。正式签字必须通过工作区外的独立 <code>adovo approval-authority</code> 或具名 RBAC 审批完成。</p>
+    </div>
+
+    <div class="alert alert-ok">
+      <div id="inboxGovernanceNote">正在同步工作区提案与哈希指纹...</div>
+      <div class="form-row">
+        <button type="button" class="btn btn-pill selected" data-filter="all">全部提案</button>
+        <button type="button" class="btn btn-pill" data-filter="pending">仅看待拍板</button>
+        <button type="button" class="btn btn-pill" data-filter="high">仅看高风险 (HIGH)</button>
+        <button type="button" id="refreshInboxBtn" class="btn btn-dark">刷新审批箱</button>
+      </div>
+    </div>
+
+    <div id="inboxSummary" class="kpi-grid"></div>
+    <div id="inboxCards"></div>
+  </main>
+</body>
+</html>

@@ -97,10 +97,10 @@ def _run_crossborder_demo_inner(ws: Path, authority_home: Path, trust_store_path
     # 2. 60-day Signal & Storefront Bleed Audit
     norm_hist_orders = normalize_storefront_orders(
         [
-            {"order_id": "SHP-1001", "currency": "USD", "landing_site": "https://apexrange.example.com/products/pro?utm_source=meta&fbclid=fb1", "customer": {"orders_count": 1}, "gross_paid_minor": 19900},
-            {"order_id": "SHP-1002", "currency": "USD", "landing_site": "https://apexrange.example.com/products/pro?utm_source=meta&fbclid=fb2", "customer": {"orders_count": 1}, "gross_paid_minor": 19900},
-            {"order_id": "SHP-1003", "currency": "USD", "landing_site": "https://apexrange.example.com/?utm_source=google&gclid=g1", "customer": {"orders_count": 3}, "gross_paid_minor": 19900},
-            {"order_id": "SHP-1004", "currency": "USD", "landing_site": "https://apexrange.example.com/products/pro?utm_source=tiktok&ttclid=tt1", "customer": {"orders_count": 1}, "gross_paid_minor": 19900},
+            {"order_id": "SHP-1001", "currency": "USD", "financial_status": "paid", "landing_site": "https://apexrange.example.com/products/pro?utm_source=meta&fbclid=fb1", "customer": {"orders_count": 1}, "gross_paid_minor": 19900},
+            {"order_id": "SHP-1002", "currency": "USD", "financial_status": "paid", "landing_site": "https://apexrange.example.com/products/pro?utm_source=meta&fbclid=fb2", "customer": {"orders_count": 1}, "gross_paid_minor": 19900},
+            {"order_id": "SHP-1003", "currency": "USD", "financial_status": "paid", "landing_site": "https://apexrange.example.com/?utm_source=google&gclid=g1", "customer": {"orders_count": 3}, "gross_paid_minor": 19900},
+            {"order_id": "SHP-1004", "currency": "USD", "financial_status": "paid", "landing_site": "https://apexrange.example.com/products/pro?utm_source=tiktok&ttclid=tt1", "customer": {"orders_count": 1}, "gross_paid_minor": 19900},
         ],
         platform="shopify",
         default_currency="USD",
@@ -232,7 +232,7 @@ def _run_crossborder_demo_inner(ws: Path, authority_home: Path, trust_store_path
     # 5. Three-Tier Attribution + Fatigue & Survey + Vidovo Multi-Aspect Brief
     exp_orders = normalize_storefront_orders(
         [
-            {"order_id": "SHP-200%d" % i, "utm_content": plan["arms"][0]["utm_content"], "utm_source": "meta", "customer": {"orders_count": 1}, "gross_paid_minor": 19900, "ordered_at": "2026-12-01T10:00:00Z"}
+            {"order_id": "SHP-200%d" % i, "utm_content": plan["arms"][0]["utm_content"], "utm_source": "meta", "customer": {"orders_count": 1}, "financial_status": "paid", "gross_paid_minor": 19900, "ordered_at": "2026-12-01T10:00:00Z"}
             for i in range(1, 5)
         ],
         platform="shopify",
