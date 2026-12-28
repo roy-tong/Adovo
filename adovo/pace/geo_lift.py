@@ -1,6 +1,7 @@
 """Geo-Holdout / Geo-Lift Incrementality Engine (adovo.geo-lift/1): Difference-in-Differences true iROAS/iPOAS."""
 from __future__ import annotations
 
+import itertools
 import math
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
@@ -30,6 +31,7 @@ def evaluate_geo_holdout_incrementality(
     treatment_regions: Sequence[Mapping[str, Any]],
     holdout_regions: Sequence[Mapping[str, Any]],
     alpha: float = 0.05,
+    assignment_mechanism: str = "unspecified",
 ) -> Dict[str, Any]:
     """Compute matched-region Difference-in-Differences incremental revenue, iROAS, iPOAS & two-sided p-value."""
     curr = require_currency(currency)
@@ -65,17 +67,50 @@ def evaluate_geo_holdout_incrementality(
     ci95_low_minor = int(round(incremental_rev_minor - 1.96 * se_total_minor))
     ci95_high_minor = int(round(incremental_rev_minor + 1.96 * se_total_minor))
 
+    p_method = "normal_approximation_z"
+    comb_n = math.comb(n_treat + len(h_deltas), n_treat)
     if se_per_region > 0:
         z_stat = did_per_region / se_per_region
         p_value = math.erfc(abs(z_stat) / math.sqrt(2.0))
+        if n_treat + len(h_deltas) < 12:
+            p_method = "normal_approximation_small_sample_caution"
     else:
-        z_stat = 0.0 if did_per_region == 0 else (10.0 if did_per_region > 0 else -10.0)
-        p_value = 0.0 if did_per_region != 0 else 1.0
+        z_stat = 0.0
+        pooled = t_deltas + h_deltas
+        n_all = len(pooled)
+        if comb_n <= 50000:
+            extreme = 0
+            abs_obs = abs(did_per_region)
+            for idxs in itertools.combinations(range(n_all), n_treat):
+                chosen = set(idxs)
+                mean_a = sum(pooled[i] for i in chosen) / float(n_treat)
+                rest = [pooled[i] for i in range(n_all) if i not in chosen]
+                mean_b = sum(rest) / float(len(rest))
+                if abs(mean_a - mean_b) >= abs_obs - 1e-6:
+                    extreme += 1
+            p_value = extreme / float(comb_n)
+            p_method = "exact_permutation_two_sided_zero_variance"
+        elif did_per_region != 0:
+            p_value = max(2.0 / comb_n, 1.0 / comb_n)
+            p_method = "combinatorial_extreme_bound_zero_variance"
+        else:
+            p_value = 1.0
+            p_method = "exact_zero_difference"
 
     gross_margin_ratio = max(0.0, 1.0 - (int(cogs_bps) / 10000.0))
     incremental_profit_minor = int(round(incremental_rev_minor * gross_margin_ratio))
     iroas = round(incremental_rev_minor / float(spend), 3) if spend > 0 else None
     ipoas = round(incremental_profit_minor / float(spend), 3) if spend > 0 else None
+
+    small_regions = (len(t_deltas) + len(h_deltas)) < 12
+    zero_var = se_per_region == 0
+    design_limitations: List[str] = []
+    if small_regions:
+        design_limitations.append("Few geographic units assigned; asymptotic z/t approximation is unreliable and randomization precision is bounded.")
+    if zero_var:
+        design_limitations.append("Zero within-group variance observed; parametric standard error degenerates to zero and must not be read as p=0 certainty.")
+    if assignment_mechanism == "unspecified":
+        design_limitations.append("Region assignment mechanism not supplied; p-value assumes exchangeable random assignment of regions.")
 
     if p_value <= alpha and incremental_rev_minor > 0 and (ipoas is None or ipoas >= 1.0):
         verdict = "PASS"
@@ -101,7 +136,11 @@ def evaluate_geo_holdout_incrementality(
             "holdout_region_count": len(h_deltas),
             "alpha": alpha,
             "cogs_bps": int(cogs_bps),
+            "assignment_mechanism": assignment_mechanism,
+            "p_value_method": p_method,
+            "design_limitations": design_limitations,
         },
+        "incrementality_claim_exportable": bool(verdict == "PASS" and not (small_regions and zero_var) and assignment_mechanism != "unspecified"),
         "metrics": {
             "incremental_ad_spend_minor": spend,
             "treatment_post_revenue_minor": t_post_total,

@@ -29,8 +29,8 @@ adovo serve          # 打开浏览器访问 http://127.0.0.1:8787（/ 控制台
 3. **反折叠正交实验计划（`adovo plan`）**：按 `买家画像 × 痛点节点 × 证明机制 × 媒介版式` 四轴校验中英相似度，防止同质废片被 Meta Andromeda 折叠。
 4. **独立站商品页库存与承诺门禁（`adovo check-match`）**：主推 SKU 尺码断货（`OutOfStock`）、折扣价不符或出现无证据违禁承诺时自动阻断上线。
 5. **幂等受控投放写网关（`adovo stage` / `adovo guard`）**：强制 `PAUSED` 状态入库 + 独立回读核验 + 学习期 20% 扩量锁 + 断货/超损硬熔断。
-6. **三层分离净毛利归因（`adovo reconcile`）**：严格隔离平台自报 ROAS、独立站行为漏斗与扣除退款/拒付/COGS/运费/通道费后的新客首单净获客成本（`Verified NC-CAC`）及广告净毛利回报（`Verified POAS`）。
-7. **三核契约桥接（`adovo export-family`）**：向 **Verovo** 导出 `ovo.execution-usage/1` 与 `adovo.media-spend/1` 核算全成本 `CPAO`，向 **Resovo** 回写胜出痛点与承接瓶颈诊断。
+6. **三层分离净毛利归因（`adovo reconcile`）**：按商户/平台/订单号去重，只计入成功退款和败诉拒付，隔离未匹配与跨币种资金；账本和出价共用成熟期与贡献计算。每笔订单可复算，扩量先过对账、成熟期、新客凭据和最小样本门禁。
+7. **三核契约桥接（`adovo export-family` / `adovo apply-impact`）**：向 **Verovo** 导出版本化账期供买方逐笔复算，向 **Resovo** 回写诊断。迟到退款保留旧账本并撤回过期扩量建议，不执行外部预算动作。
 
 ## 国内外平台投流策略
 

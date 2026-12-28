@@ -34,6 +34,6 @@ adovo = "adovo"
 "adovo._skills.references" = "skills/adovo/references"
 
 [tool.setuptools.package-data]
-adovo = ["assets/*.html", "pace/_kernel/adovo-kernel*"]
+adovo = ["assets/*.html", "assets/static/*", "pace/_kernel/adovo-kernel*"]
 "adovo._skills" = ["*.md"]
 "adovo._skills.references" = ["*.md"]

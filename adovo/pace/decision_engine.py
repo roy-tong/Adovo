@@ -93,6 +93,8 @@ def evaluate_decision(
     creative_fatigued: bool = False,
     max_scale_step_pct: int = 25,
     persist: bool = True,
+    observation_only: bool = False,
+    review_gap: str = "",
 ) -> Dict[str, Any]:
     """Run the 80-point ordered diagnostic tree and return one explainable decision."""
     curr = require_currency(currency)
@@ -168,6 +170,30 @@ def evaluate_decision(
         requires_boss = True
         reasons.append("尚未收到平台已暂停的独立回读确认，严禁把失联/超时报告为已停投。")
 
+    elif review_gap or observation_only:
+        # No verified outcome can be inferred from aggregate observations.
+        verdict = "UNPROVEN"
+        severity = "warning"
+        requires_boss = True
+        if spend >= stop_loss and (review_gap or not tracking_healthy or not platform_conversions
+                                  or unfollow_rate > max_unfollow or refund_rate > 0.25
+                                  or spend > target_cost * platform_conversions):
+            action = "STOP_EXPERIMENT"
+            reasons.append("已达止损线且回传不全或记录成本超限，先停投核对。")
+        elif review_gap or not tracking_healthy:
+            action = "FREEZE_AND_CHECK_TRACKING"
+            reasons.append(review_gap or "回传异常，冻结新增支出并核查数据。")
+        elif (elapsed_hours >= conversion_lag_hours and platform_conversions >= min_sample
+              and 0 < spend <= target_cost * platform_conversions
+              and unfollow_rate <= max_unfollow and refund_rate <= 0.25):
+            action = "REVIEW_FOR_RETEST"
+            reasons.append("报表成本与样本达到初筛要求，建议另选独立稿复验。增量未知，不自动加量。")
+        else:
+            action = "HOLD_OBSERVE"
+            requires_boss = False
+            reasons.append("暂未满足复验条件，等待样本成熟或核对单价，不据此加量。")
+        next_review = "核对订单范围、实际消耗及归因窗口后复查"
+        rollback_condition = "触及预算上限立即停止，未确认前不加量"
     # --- 2. Tracking / attribution sanity gate ---
     elif not tracking_healthy or (platform_conversions == 0 and verified_conversions > 0):
         action = "FREEZE_AND_CHECK_TRACKING"
@@ -184,6 +210,50 @@ def evaluate_decision(
         severity = "error"
         reasons.append("已过转化观察窗（%.0fh）且消耗达止损线（%.2f %s）仍 0 有效净结果，立即止损；禁止相同条件改名重开。" % (elapsed_hours, spend / 100.0, curr))
         next_review = "停投并记入账号失败教训，等新假设立项"
+
+    # --- 10. Small sample + severe cost/stop-loss overrun MUST stop (never fall through to HOLD_OBSERVE!) ---
+    elif (
+        verified_conversions < min_sample
+        and (
+            spend >= stop_loss * 2
+            or (
+                spend >= stop_loss
+                and elapsed_hours >= conversion_lag_hours
+                and verified_unit_cost is not None
+                and spend * 2 > target_cost * verified_conversions * 3
+            )
+        )
+    ):
+        if verified_unit_cost is not None and spend > target_cost * verified_conversions:
+            ratio = verified_unit_cost / float(target_cost) if target_cost > 0 else 0.0
+            action = "STOP_EXPERIMENT"
+            verdict = "FAIL"
+            severity = "error"
+            reasons.append(
+                "小样本下已严重超止损/超预算（已消耗 %.2f %s，止损线 %.2f %s，仅 %d 个净结果 < 参考 %d 个，"
+                "折合单价 %.2f %s 为目标 %.2f %s 的 %.2f 倍），禁止继续以「样本不足」为由硬扛烧钱；立即停投并复盘内容或受众。"
+                % (spend / 100.0, curr, stop_loss / 100.0, curr, verified_conversions, min_sample, verified_unit_cost / 100.0, curr, target_cost / 100.0, curr, ratio)
+            )
+            next_review = "停投止血并记入账号教训，重构标题/受众后再立项"
+        elif verified_conversions == 0:
+            action = "STOP_EXPERIMENT"
+            verdict = "FAIL"
+            severity = "error"
+            reasons.append(
+                "消耗已达 2× 止损线（%.2f %s ≥ %.2f %s）仍 0 有效净结果，立即停投止血。"
+                % (spend / 100.0, curr, (stop_loss * 2) / 100.0, curr)
+            )
+            next_review = "停投止血并记入账号教训"
+        else:
+            action = "HOLD_OBSERVE"
+            verdict = "PASS_WITH_GAP"
+            severity = "warning"
+            requires_boss = True
+            reasons.append(
+                "消耗已达 2× 止损线（%.2f %s）且样本仍未满（%d < %d），虽当前单价（%.2f %s）尚未超标，但冻结新增预算直至补齐观察样本或确认放权。"
+                % (spend / 100.0, curr, verified_conversions, min_sample, (verified_unit_cost or 0) / 100.0, curr)
+            )
+            next_review = "冻结新增预算，12-24 小时后复核样本"
 
     # --- 3.5 Under-delivery / pacing stall (卡量/低消耗) ---
     elif (
@@ -234,7 +304,7 @@ def evaluate_decision(
         verdict = "PASS_WITH_GAP"
         severity = "warning"
         reasons.append("平台自报（%d）比核实净结果（%d）高出超过 35%%，请剥离重复/老客/退款/自然流后用真实净单价重算。" % (platform_conversions, verified_conversions))
-        if verified_unit_cost is not None and verified_unit_cost > target_cost:
+        if verified_unit_cost is not None and spend > target_cost * verified_conversions:
             reasons.append("按核实净单价（%.2f %s）已高于目标上限（%.2f %s），暂不扩量。" % (verified_unit_cost / 100.0, curr, target_cost / 100.0, curr))
 
     # --- 8. Creative fatigue / low CTR -> Rotate Creative + Brief ---
@@ -260,50 +330,6 @@ def evaluate_decision(
         severity = "warning"
         reasons.append("点击率正常（%.2f%%）但转化率偏弱（%.2f%% < 参考 %.2f%%），说明人点进来了但没接住，优先优化文章开头 200 字、欢迎语或商品页承接。" % (ctr * 100, cvr * 100, cvr_floor * 100))
 
-    # --- 10. Small sample + severe cost/stop-loss overrun MUST stop (never fall through to HOLD_OBSERVE!) ---
-    elif (
-        verified_conversions < min_sample
-        and (
-            spend >= stop_loss * 2
-            or (
-                spend >= stop_loss
-                and elapsed_hours >= conversion_lag_hours
-                and verified_unit_cost is not None
-                and verified_unit_cost > int(target_cost * 1.50)
-            )
-        )
-    ):
-        if verified_unit_cost is not None and verified_unit_cost > target_cost:
-            ratio = verified_unit_cost / float(target_cost) if target_cost > 0 else 0.0
-            action = "STOP_EXPERIMENT"
-            verdict = "FAIL"
-            severity = "error"
-            reasons.append(
-                "小样本下已严重超止损/超预算（已消耗 %.2f %s，止损线 %.2f %s，仅 %d 个净结果 < 参考 %d 个，"
-                "折合单价 %.2f %s 为目标 %.2f %s 的 %.2f 倍），禁止继续以「样本不足」为由硬扛烧钱；立即停投并复盘内容或受众。"
-                % (spend / 100.0, curr, stop_loss / 100.0, curr, verified_conversions, min_sample, verified_unit_cost / 100.0, curr, target_cost / 100.0, curr, ratio)
-            )
-            next_review = "停投止血并记入账号教训，重构标题/受众后再立项"
-        elif verified_conversions == 0:
-            action = "STOP_EXPERIMENT"
-            verdict = "FAIL"
-            severity = "error"
-            reasons.append(
-                "消耗已达 2× 止损线（%.2f %s ≥ %.2f %s）仍 0 有效净结果，立即停投止血。"
-                % (spend / 100.0, curr, (stop_loss * 2) / 100.0, curr)
-            )
-            next_review = "停投止血并记入账号教训"
-        else:
-            action = "HOLD_OBSERVE"
-            verdict = "PASS_WITH_GAP"
-            severity = "warning"
-            requires_boss = True
-            reasons.append(
-                "消耗已达 2× 止损线（%.2f %s）且样本仍未满（%d < %d），虽当前单价（%.2f %s）尚未超标，但冻结新增预算直至补齐观察样本或确认放权。"
-                % (spend / 100.0, curr, verified_conversions, min_sample, (verified_unit_cost or 0) / 100.0, curr)
-            )
-            next_review = "冻结新增预算，12-24 小时后复核样本"
-
     # --- 10.5 Small sample trap (do NOT prematurely scale first 1-2 cheap orders!) ---
     elif verified_conversions < min_sample and spend < stop_loss * 2:
         action = "HOLD_OBSERVE"
@@ -312,15 +338,15 @@ def evaluate_decision(
         reasons.append("当前核实净结果仅 %d 个（低于可靠样本参考 %d 个），哪怕前几单很便宜也可能是偶然波动，禁止过早加量；按原计划继续观察至样本充足或触及止损。" % (verified_conversions, min_sample))
 
     # --- 11. Unit cost over target with sufficient sample -> Stop / pause ---
-    elif verified_unit_cost is not None and verified_unit_cost > int(target_cost * 1.25) and verified_conversions >= min_sample:
+    elif verified_unit_cost is not None and spend * 4 > target_cost * verified_conversions * 5 and verified_conversions >= min_sample:
         action = "STOP_EXPERIMENT"
         verdict = "FAIL"
         severity = "error"
         reasons.append("样本充足（%d 个）但真实净单价（%.2f %s）超出目标上限 25%% 以上（上限 %.2f %s），停止该组并复盘原因。" % (verified_conversions, verified_unit_cost / 100.0, curr, target_cost / 100.0, curr))
 
     # --- 12. Proven winner -> cautious step-up scale ---
-    elif verified_unit_cost is not None and verified_unit_cost <= target_cost and verified_conversions >= min_sample:
-        if previous_verified_unit_cost_minor and verified_unit_cost > int(previous_verified_unit_cost_minor * 1.20):
+    elif verified_unit_cost is not None and spend <= target_cost * verified_conversions and verified_conversions >= min_sample:
+        if previous_verified_unit_cost_minor and spend * 5 > previous_verified_unit_cost_minor * verified_conversions * 6:
             action = "HOLD_OBSERVE"
             verdict = "PASS_WITH_GAP"
             severity = "info"
@@ -358,7 +384,7 @@ def evaluate_decision(
             "stop_loss_minor": stop_loss,
             "target_unit_cost_minor": target_cost,
             "platform_conversions": platform_conversions,
-            "verified_conversions": verified_conversions,
+            "verified_conversions": None if observation_only else verified_conversions,
             "verified_unit_cost_minor": verified_unit_cost,
             "ctr": ctr,
             "cvr": cvr,

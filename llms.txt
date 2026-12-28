@@ -5,7 +5,7 @@
 - Product: Adovo (`v2.1.5` preview, advancing to unified native Rust `ovo adovo` runtime; consolidates Growovo organic/B2B outreach & Folovo marketing creative/lander checks)
 - Family: OVO Lab (AI-Native Professional Services)
 - Role: Unified Full-Channel Commercial Growth Engine (Paid Acquisition + Organic Social & B2B Outreach + Creative/Landing-Page Compliance + 3-Tier Net-Profit Attribution)
-- Surfaces: CLI (`adovo`, plus `mkt` compatibility alias), MCP (`adovo-mcp`, 10-tool task profile), Skill (`skills/adovo/SKILL.md`), Web Console (`adovo serve`)
+- Surfaces: CLI (`adovo <audit|creative|paid|organic|mandate|ledger|pilot|serve|status|demo>`, `--help-all` for flat commands, plus `mkt` compatibility alias), MCP (`adovo-mcp`, 10-tool task profile), Skill (`skills/adovo/SKILL.md`), Web Console (`adovo serve` on `:8787`: `/audit`, `/campaigns/new`, `/inbox`)
 - Supported Paid & Organic Channels: WeChat Official Accounts (`wechat_official`), Xiaohongshu (`xiaohongshu`), Douyin (`douyin`), WeChat Channels (`wechat_channels`), Bilibili (`bilibili`), Meta (`meta`), Instagram (`instagram`), Google (`google`), YouTube (`youtube`), TikTok (`tiktok`), X (`x`), plus GitHub, Reddit, Hacker News, LinkedIn, Email (SMTP/CDP), and SEO/GEO
 - Storefront & Settlement Sources: Shopify, Shopline, Shoplazza, WooCommerce, Stripe, PayPal, HubSpot B2B SQLs
 - Core Capabilities:

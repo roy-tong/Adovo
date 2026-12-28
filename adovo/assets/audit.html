@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Adovo /audit · 零登录投放前体检与体检前置冷外联</title>
+  <link rel="stylesheet" href="/static/adovo-ui.css">
+  <script defer src="/static/audit.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <strong>Adovo · 零登录投放前体检 (/audit)</strong>
+      <span>服务端确定性毫秒出分 + 2.6s 异步评审竞速 + 体检前置冷外联</span>
+    </div>
+      <nav class="nav-links" aria-label="控制台导航">
+      <a class="nav-link" href="/">总控制台</a>
+      <a class="nav-link active" href="/audit" aria-current="page">零登录体检</a>
+      <a class="nav-link" href="/campaigns/new">投放沙盘与工作台</a>
+      <a class="nav-link" href="/inbox">Agent 审批箱</a>
+      <a class="nav-link" href="/pilot">老板 5 步通关</a>
+    </nav>
+  </header>
+
+  <main class="container">
+    <div class="page-head">
+      <div class="kicker">ZERO-LOGIN AUDIT HOOK · STRICT CSP (script-src 'self')</div>
+      <h1>花第一分钱之前，先用 30 秒查清会不会漏钱。</h1>
+      <p>无需登录、无需开放广告后台写权限。点下方 5 个内置标杆案例一键试跑，或输入真实商品页 URL 现场探测：确定性引擎先在服务端毫秒出分并逐行回放（自动展开 <code>BAD</code> 失败项），同时并发拉取慢速深度评审（2.6s 超时自动降级，绝不阻塞）。</p>
+    </div>
+
+    <section class="card" aria-labelledby="presetHeading">
+      <h2 id="presetHeading">1. 一键试跑 5 个标杆案例，或输入任意真实着陆页 URL</h2>
+      <p class="card-lead">覆盖跨境 Shopify 独立站、开源开发者工具、公众号 G3 私域留资、出海 B2B SaaS 与健康标杆基线。</p>
+      <div id="presetStrip" class="preset-strip" role="group" aria-label="内置体检样例"></div>
+
+      <form id="urlAuditForm" class="form-row">
+        <label class="sr-only" for="targetUrl">独立站或着陆页 URL</label>
+        <input id="targetUrl" name="url" type="url" placeholder="https://yourstore.com/products/hero?utm_source=meta&amp;fbclid=test123">
+        <label class="sr-only" for="auditChannel">渠道</label>
+        <select id="auditChannel" name="channel">
+          <option value="meta">Meta Ads</option>
+          <option value="google">Google Ads</option>
+          <option value="tiktok">TikTok Ads</option>
+          <option value="x">X Ads</option>
+          <option value="wechat_official">微信公众号</option>
+          <option value="xiaohongshu">小红书</option>
+          <option value="douyin">抖音</option>
+        </select>
+        <label class="sr-only" for="auditCurrency">币种</label>
+        <select id="auditCurrency" name="currency">
+          <option value="USD">USD</option>
+          <option value="CNY">CNY</option>
+          <option value="EUR">EUR</option>
+          <option value="GBP">GBP</option>
+        </select>
+        <button type="submit" class="btn btn-primary">实时探测并体检</button>
+      </form>
+    </section>
+
+    <section id="resultSection" class="hidden" aria-live="polite">
+      <div id="launchBanner" class="alert alert-bad">
+        <div id="launchBannerText">正在评估...</div>
+        <a id="toSandboxLink" class="btn btn-dark" href="/campaigns/new">带着体检分进入投放沙盘 →</a>
+      </div>
+
+      <div id="kpiGrid" class="kpi-grid"></div>
+
+      <div class="score-meter" aria-label="20段投放就绪度刻度条">
+        <strong id="meterLabel">READINESS METER · 0 / 100</strong>
+        <div id="scoreSegs" class="score-segs"></div>
+        <span id="replayMemoryNote" class="muted">首次运行逐行回放</span>
+      </div>
+
+      <div class="terminal" aria-label="确定性检查逐行终端回放">
+        <div class="terminal-head">
+          <span id="termMeta">$ adovo audit --deterministic</span>
+          <div class="form-row">
+            <button type="button" id="replayAnimBtn" class="btn btn-pill">重播逐行回放</button>
+            <button type="button" id="skipReplayBtn" class="btn btn-pill">立即展开全部</button>
+          </div>
+        </div>
+        <div id="terminalRows"></div>
+      </div>
+
+      <section class="deep-review-card" aria-labelledby="deepReviewHeading">
+        <div class="deep-head">
+          <div>
+            <strong id="deepReviewHeading">并发异步深度评审（2.6s 竞速上限 · 绝不阻塞确定性出分）</strong>
+            <span id="deepReviewPill" class="pill pill-neutral">等待运行</span>
+          </div>
+          <button type="button" id="retryDeepBtn" class="btn btn-pill">重新竞速评审</button>
+        </div>
+        <div id="deepReviewBody" class="muted">等待触发体检...</div>
+      </section>
+
+      <section class="card" aria-labelledby="outreachHeading">
+        <h2 id="outreachHeading">2. 体检前置冷外联模板编辑器（预跑体检 → 个性化外联 → 导流体检页）</h2>
+        <p class="card-lead">自动把上方真实得分、标红失败项与首要修复动作注入外联草稿。支持变量 <code>{{brand}}</code>、<code>{{prospect}}</code>、<code>{{score}}</code>、<code>{{bad_count}}</code>、<code>{{top_issue}}</code>、<code>{{top_fix}}</code>、<code>{{findings_bullets}}</code>、<code>{{audit_url}}</code>。仅生成草稿，绝不未经授权自动外发。</p>
+
+        <div class="form-row field">
+          <select id="tplSelect" aria-label="选择外联模板"></select>
+          <input id="prospectName" type="text" value="品牌增长负责人" placeholder="对方称呼">
+          <input id="senderName" type="text" value="Roy · OVO Lab" placeholder="发件人署名">
+          <input id="auditShareUrl" type="text" class="grow" value="https://roy-tong.github.io/ovo/adovo-audit/" placeholder="体检报告链接">
+        </div>
+
+        <div class="two-col-even">
+          <div>
+            <div class="field">
+              <div class="field-head"><label for="tplSubject">可编辑标题模板</label></div>
+              <input id="tplSubject" type="text" class="grow full-w">
+            </div>
+            <div class="field">
+              <div class="field-head"><label for="tplBody">可编辑正文模板</label></div>
+              <textarea id="tplBody"></textarea>
+            </div>
+            <div class="form-row">
+              <button type="button" id="renderOutreachBtn" class="btn btn-dark">刷新实时预览</button>
+              <button type="button" id="copyOutreachBtn" class="btn btn-primary">复制完整外联文案</button>
+              <span id="copyHint" class="muted"></span>
+            </div>
+          </div>
+          <div>
+            <div class="field">
+              <div class="field-head">
+                <label>实时渲染预览（Draft-Only · 含诚实边界护栏）</label>
+                <span id="outreachGuardPill" class="pill pill-ok">DRAFT ONLY</span>
+              </div>
+              <div id="outreachSubjectPreview" class="preview-box"></div>
+            </div>
+            <div id="outreachBodyPreview" class="preview-box"></div>
+            <div id="outreachWarnings" class="muted"></div>
+          </div>
+        </div>
+      </section>
+    </section>
+  </main>
+</body>
+</html>

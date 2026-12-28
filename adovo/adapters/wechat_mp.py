@@ -9,6 +9,7 @@ Supports the 4 canonical WeChat paid-growth goals:
 from __future__ import annotations
 
 import csv
+from decimal import Decimal
 import io
 import json
 import re
@@ -419,15 +420,25 @@ def reconcile_wechat_metrics(
     refunded_orders = 0
     gross_revenue_minor = 0
     refunded_revenue_minor = 0
-    days_count = max(1, len(rows or []))
+    rows = list(rows or ())
+    dates = {str(r.get("date") or "").strip() for r in rows}
+    if "" in dates and len(rows) > 1 and any((baseline_daily_reads, baseline_daily_follows,
+                                             baseline_daily_leads, baseline_daily_orders)):
+        raise ValueError("multiple undated rows cannot support a daily baseline")
+    days_count = len(dates)
 
     for r in rows or ():
-        spend_minor += require_minor_int(int(r.get("spend_minor") or 0), "spend_minor")
+        if require_currency(r.get("currency") or curr) != curr:
+            raise ValueError("currency mismatch")
+        amount = require_minor_int(0 if r.get("spend_minor") is None else r["spend_minor"], "spend_minor")
+        if amount < 0:
+            raise ValueError("spend cannot be negative")
+        spend_minor += amount
         impressions += int(r.get("impressions") or 0)
         clicks += int(r.get("clicks") or 0)
-        gross_reads += int(r.get("reads") or r.get("clicks") or 0)
+        gross_reads += int(r.get("reads") or 0)
         gross_shares += int(r.get("shares") or 0)
-        gross_follows += int(r.get("follows") or r.get("platform_follows") or 0)
+        gross_follows += int(r.get("follows", r.get("platform_follows")) or 0)
         unfollows += int(r.get("unfollows") or 0)
         gross_leads += int(r.get("leads") or 0)
         invalid_leads += int(r.get("invalid_leads") or 0)
@@ -443,7 +454,9 @@ def reconcile_wechat_metrics(
     net_revenue_minor = max(0, gross_revenue_minor - refunded_revenue_minor)
 
     unfollow_rate = (unfollows / float(gross_follows)) if gross_follows > 0 else 0.0
-    ctr = (clicks / float(impressions)) if impressions > 0 else 0.0
+    ctr = (clicks / float(impressions)) if impressions > 0 and all(
+        r.get("impressions") is not None and r.get("clicks") is not None for r in rows
+    ) else None
 
     if norm_goal == "G1_READ":
         verified_results = net_inc_reads
@@ -466,23 +479,39 @@ def reconcile_wechat_metrics(
     platform_unit_cost_minor = int(round(spend_minor / float(platform_results))) if platform_results > 0 else None
     boost_dynamics = analyze_wechat_boost_dynamics(
         total_incremental_reads=total_incremental_reads if total_incremental_reads is not None else (net_inc_reads if baseline_daily_reads > 0 else None),
-        attributed_paid_reads=clicks if clicks > 0 else None,
+        attributed_paid_reads=(sum(int(r["attributed_reads"]) for r in rows)
+                               if rows and all(r.get("attributed_reads") is not None for r in rows) else None),
         time_slices=time_slices,
         concurrent_orders=concurrent_orders,
     )
 
+    result_key = {"G1_READ": "reads", "G2_FOLLOWER": "follows",
+                  "G3_LEAD": "leads", "G4_SALE": "orders"}[norm_goal]
+    result_known = bool(rows) and all(r.get(result_key) is not None for r in rows)
+    spend_known = bool(rows) and all(r.get("spend_minor") is not None for r in rows)
+    if not result_known or not spend_known:
+        platform_unit_cost_minor = None
     return {
         "goal": norm_goal,
         "goal_label": WECHAT_GOAL_SPECS[norm_goal]["label"],
         "currency": curr,
         "days_count": days_count,
+        "measurement": {
+            "complete": result_known and spend_known,
+            "spend_known": spend_known,
+            "kind": "descriptive" if norm_goal in ("G1_READ", "G2_FOLLOWER") else "legacy",
+            "incremental_results": None,
+            "baseline_difference": (None if not result_known else gross_reads - baseline_daily_reads * days_count if norm_goal == "G1_READ"
+                                    else gross_follows - unfollows - baseline_daily_follows * days_count
+                                    if norm_goal == "G2_FOLLOWER" else None),
+        },
         "boost_dynamics": boost_dynamics,
         "platform_tier": {
             "spend_minor": spend_minor,
             "impressions": impressions,
             "clicks": clicks,
-            "ctr": round(ctr, 4),
-            "platform_results": platform_results,
+            "ctr": round(ctr, 4) if ctr is not None else None,
+            "platform_results": platform_results if result_known else None,
             "platform_unit_cost_minor": platform_unit_cost_minor,
         },
         "observed_tier": {
@@ -498,8 +527,8 @@ def reconcile_wechat_metrics(
             "cvr": round(cvr, 4),
         },
         "verified_tier": {
-            "verified_results": verified_results,
-            "verified_unit_cost_minor": verified_unit_cost_minor,
+            "verified_results": None if norm_goal in ("G1_READ", "G2_FOLLOWER") else verified_results,
+            "verified_unit_cost_minor": None if norm_goal in ("G1_READ", "G2_FOLLOWER") else verified_unit_cost_minor,
             "net_revenue_minor": net_revenue_minor,
             "baseline_deducted": {
                 "reads": baseline_daily_reads * days_count,
@@ -526,25 +555,33 @@ def parse_wechat_metrics_csv(csv_text: str, *, default_currency: str = "CNY") ->
                     return str(raw[k]).strip().replace(",", "").replace("¥", "")
             return default
 
-        spend_val = float(_val("spend", "花费", "消耗", "花费金额", "消耗金额"))
-        rev_val = float(_val("gross_revenue", "成交金额", "销售额", default="0"))
+        def _money(*keys: str) -> Optional[int]:
+            raw_amount = _val(*keys, default="")
+            if not raw_amount:
+                return None
+            cents = Decimal(raw_amount) * 100
+            if not cents.is_finite() or cents < 0 or cents != cents.to_integral_value():
+                raise ValueError("expected a non-negative amount in whole minor units")
+            return int(cents)
+        spend_minor = _money("spend", "花费", "消耗", "花费金额", "消耗金额")
+        revenue_minor = _money("gross_revenue", "成交金额", "销售额")
         rows.append(
             {
                 "date": _val("date", "日期", default=""),
                 "arm_id": _val("arm_id", "计划名称", "广告名称", "文章标题", default="main"),
-                "currency": curr,
-                "spend_minor": int(round(spend_val * 100)),
-                "impressions": int(float(_val("impressions", "曝光量", "展示次数"))),
-                "clicks": int(float(_val("clicks", "点击量", "点击次数"))),
-                "reads": int(float(_val("reads", "阅读数", "阅读量"))),
+                "currency": require_currency(_val("currency", "币种", default=curr)),
+                "spend_minor": spend_minor,
+                "impressions": int(float(_val("impressions", "曝光量", "展示次数"))) if _val("impressions", "曝光量", "展示次数", default="") else None,
+                "clicks": int(float(_val("clicks", "点击量", "点击次数"))) if _val("clicks", "点击量", "点击次数", default="") else None,
+                "reads": int(float(_val("reads", "阅读数", "阅读量"))) if _val("reads", "阅读数", "阅读量", default="") else None,
                 "shares": int(float(_val("shares", "分享数", "转发数"))),
-                "follows": int(float(_val("follows", "关注数", "新增关注"))),
+                "follows": int(float(_val("follows", "关注数", "新增关注"))) if _val("follows", "关注数", "新增关注", default="") else None,
                 "unfollows": int(float(_val("unfollows", "取关数", "取消关注"))),
                 "leads": int(float(_val("leads", "线索数", "加微数", "有效开口"))),
                 "invalid_leads": int(float(_val("invalid_leads", "无效线索"))),
                 "orders": int(float(_val("orders", "订单数", "成交单数"))),
                 "refunded_orders": int(float(_val("refunded_orders", "退款单数"))),
-                "gross_revenue_minor": int(round(rev_val * 100)),
+                "gross_revenue_minor": revenue_minor or 0,
             }
         )
     return rows

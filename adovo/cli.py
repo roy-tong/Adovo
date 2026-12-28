@@ -39,6 +39,7 @@ from .pace.creative_playbooks import get_creative_playbook, list_creative_playbo
 from .pace.cross_channel import apply_approved_rebalance, compute_cross_channel_rebalance
 from .pace.experiment_ir import compile_experiment_plan
 from .pace.family_bridge import (
+    apply_decision_impact,
     export_diagnostic_feedback,
     export_verovo_economics_bundle,
     project_family_task_surfaces,
@@ -46,13 +47,16 @@ from .pace.family_bridge import (
 from .pace.fatigue_and_survey import evaluate_creative_fatigue_and_survey, export_vidovo_multi_aspect_brief
 from .pace.geo_lift import evaluate_geo_holdout_incrementality
 from .cli_support import (
+    PLG_COMMANDS,
     AdovoArgumentParser,
     CliUsageError,
     emit_cli_error,
     handle_approval_authority_cli,
     handle_mandate_cli,
+    handle_plg_cli,
     handle_skill_cli,
     register_mandate_parsers,
+    register_plg_parsers,
     register_support_parsers,
 )
 from .pace.creative_intelligence import CreativeDnaInputError
@@ -174,6 +178,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     register_mandate_parsers(sub)
     register_support_parsers(sub)
+    register_plg_parsers(sub)
 
     sub.add_parser("audit", help="Run 4-dimension cross-border Signal & Storefront Bleed Audit").add_argument("--input", required=True)
     sub.add_parser("run-audit", help="Single-call read-only paid-media audit over JSON rows").add_argument("--input", required=True)
@@ -211,6 +216,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_guard.add_argument("--webhook-url", default="")
 
     sub.add_parser("reconcile", help="Reconcile 3-tier attribution ledger (NC-CAC, NC-ROAS, POAS, MER)").add_argument("--input", required=True)
+    sub.add_parser("apply-impact", help="Withdraw stale recommendations from a Resovo or Verovo change document").add_argument("--input", required=True)
     sub.add_parser("fatigue", help="Evaluate creative fatigue, dark-funnel survey calibration & rotation actions").add_argument("--input", required=True)
     sub.add_parser("rebalance", help="Compute cross-channel verified-POAS budget rebalance").add_argument("--input", required=True)
 
@@ -303,9 +309,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    from .cli_grammar import preprocess_cli_argv
+
+    early_rc, normalized_argv = preprocess_cli_argv(argv)
+    if early_rc is not None:
+        return early_rc
     try:
         parser = build_parser()
-        args = parser.parse_args(argv)
+        args = parser.parse_args(normalized_argv)
     except CliUsageError as exc:
         return emit_cli_error(exc)
     try:
@@ -333,6 +344,10 @@ def _dispatch_main(args: argparse.Namespace, parser: argparse.ArgumentParser) ->
         finally:
             server.server_close()
         return 0
+
+    if args.cmd in PLG_COMMANDS:
+        plg_store = PaceStore(args.workspace) if (args.workspace or args.cmd in ("inbox", "export-profit-signals")) else None
+        return handle_plg_cli(plg_store, args)
 
     if args.cmd == "probe-url":
         probe_store = None if args.no_persist else (PaceStore(args.workspace) if args.workspace else None)
@@ -547,7 +562,10 @@ def _dispatch_main(args: argparse.Namespace, parser: argparse.ArgumentParser) ->
     if args.cmd == "reconcile":
         inp = _load_json_file(args.input)
         orders = normalize_storefront_orders(inp.get("storefront_orders", []), platform=inp.get("storefront_platform", "shopify"), default_currency=inp.get("currency", "USD"), gateway_settlements=inp.get("gateway_settlements"))
-        _emit(reconcile_three_tier_ledger(store, plan_id=inp["plan_id"], platform_rows=inp.get("platform_rows", []), observed_sessions=inp.get("observed_sessions", []), storefront_orders=orders, as_of_date=inp.get("as_of_date")))
+        _emit(reconcile_three_tier_ledger(store, plan_id=inp["plan_id"], platform_rows=inp.get("platform_rows", []), observed_sessions=inp.get("observed_sessions", []), storefront_orders=orders, as_of_date=inp.get("as_of_date"), supersedes_ledger_id=inp.get("supersedes_ledger_id"), period_id=inp.get("period_id")))
+        return 0
+    if args.cmd == "apply-impact":
+        _emit(apply_decision_impact(store, _load_json_file(args.input)))
         return 0
     if args.cmd == "fatigue":
         _emit(evaluate_creative_fatigue_and_survey(store, **_load_json_file(args.input)))

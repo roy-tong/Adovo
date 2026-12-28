@@ -155,17 +155,19 @@ class CreativeIntelligenceTest(unittest.TestCase):
         )
         self.assertEqual("EARLY_HOOK_FATIGUE", d_fat["bottleneck"])
 
-        # WeChat: Throttle / Under-delivery -> RECORD_THROTTLE_AND_REFRAME & memory write
+        # WeChat: low delivery alone is recorded as unexplained, never as a confirmed topic throttle.
+        dna_thr = _sample_dna("bigtech_critique", "org_efficiency")
         d_thr = diagnose_creative_funnel(
             self.store,
             platform="wechat_official",
             creative_id="wx_byte",
-            creative_dna=_sample_dna("bigtech_critique", "org_efficiency"),
+            creative_dna=dna_thr,
             spend_ratio=0.03,
             elapsed_hours=20.5,
             record_to_memory=True,
         )
-        self.assertEqual("RECORD_THROTTLE_AND_REFRAME", d_thr["recommended_action"])
+        self.assertEqual("CHECK_UNDER_DELIVERY", d_thr["recommended_action"])
+        self.assertEqual("UNPROVEN", d_thr["verdict"])
 
         # Xiaohongshu: Low save-to-like ratio
         d_xhs = diagnose_creative_funnel(

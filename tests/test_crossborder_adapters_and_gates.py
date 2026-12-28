@@ -236,7 +236,7 @@ class CrossBorderAdaptersAndGatesTest(unittest.TestCase):
         self.assertEqual("failed", staged["receipts"][0]["state"])
         self.assertTrue(any("PAUSED" in d for d in staged["receipts"][0]["readback_drift"]))
 
-    def test_maturing_cohort_and_pain_falsified_feedback(self) -> None:
+    def test_maturing_cohort_and_observation_only_feedback(self) -> None:
         self._sign_mandate()
         proj = self._seed_projection()
         plan = compile_experiment_plan(
@@ -265,6 +265,7 @@ class CrossBorderAdaptersAndGatesTest(unittest.TestCase):
                     "utm_content": plan["arms"][0]["utm_content"],
                     "utm_source": "meta",
                     "gross_paid_minor": 9900,
+                    "financial_status": "paid",
                     "ordered_at": "2026-12-19T12:00:00Z",  # Only 2 days old (< 14d maturation)
                 }
             ]
@@ -282,7 +283,10 @@ class CrossBorderAdaptersAndGatesTest(unittest.TestCase):
         self.assertEqual("MATURING", ledger["cohort_state"])
         self.assertEqual("maturing", self.store.read_state()["lifecycle"])
         fb = export_diagnostic_feedback(self.store, ledger_id=ledger["ledger_id"])
-        self.assertEqual("PAIN_FALSIFIED", fb["signals"][0]["classification"])
+        self.assertEqual("WAIT_FOR_MATURATION", fb["signals"][0]["classification"])
+        self.assertFalse(fb["signals"][0]["scale_eligible"])
+        self.assertEqual("observation_only", fb["signals"][0]["export_policy"])
+        self.assertTrue(fb["signals"][0]["legacy_action_suppressed"])
 
     def test_cli_step_by_step_workflow(self) -> None:
         work = self.ws / "cli_flow"

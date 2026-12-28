@@ -237,7 +237,7 @@ class TestV101Remediation(unittest.TestCase):
             [{"campaign": {"name": "PMax"}, "searchTermView": {"searchTerm": "brand"}, "metrics": {"costMicros": 50000000, "impressions": 100, "clicks": 10, "conversions": 2, "conversionsValue": 398.0}}]
         )
         self.assertEqual(g_rows[0]["spend_minor"], 5000)
-        st = normalize_stripe_settlements({"refunds": [{"amount": 19900, "metadata": {"order_id": "O1"}}], "disputes": []})
+        st = normalize_stripe_settlements({"refunds": [{"id": "re_o1", "status": "succeeded", "currency": "usd", "amount": 19900, "metadata": {"order_id": "O1"}}], "disputes": []})
         self.assertEqual(st["O1"]["refunded_minor"], 19900)
 
         # Disk-persisted loopback survives across separate adapter instances

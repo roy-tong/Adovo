@@ -1,0 +1,57 @@
+{
+  "version": "2026-12-28",
+  "cases": {
+    "base": {
+      "plan_id": "demo",
+      "currency": "USD",
+      "storefront_platform": "shopify",
+      "as_of_date": "2026-12-28T00:00:00Z",
+      "platform_rows": [
+        {"arm_id": "arm", "spend_minor": 3000, "impressions": 1000, "clicks": 20}
+      ],
+      "observed_sessions": [],
+      "storefront_orders": [
+        {
+          "merchant_id": "A",
+          "order_id": "O1",
+          "utm_source": "meta",
+          "utm_content": "adovo__c__pain__arm",
+          "currency": "USD",
+          "gross_paid_minor": 10000,
+          "cogs_minor": 4000,
+          "shipping_cost_minor": 500,
+          "gateway_fee_minor": 300,
+          "is_first_order": true,
+          "financial_status": "paid",
+          "ordered_at": "2026-12-01T00:00:00Z",
+          "customer_email": "Buyer@Example.com",
+          "fbclid": "fb.1.test",
+          "gclid": "gclid_test_1"
+        },
+        {
+          "merchant_id": "A",
+          "order_id": "O2",
+          "utm_source": "meta",
+          "utm_content": "adovo__c__pain__arm",
+          "currency": "USD",
+          "gross_paid_minor": 10000,
+          "cogs_minor": 4000,
+          "shipping_cost_minor": 500,
+          "gateway_fee_minor": 300,
+          "is_first_order": true,
+          "financial_status": "paid",
+          "ordered_at": "2026-12-01T00:00:00Z"
+        }
+      ],
+      "expected": {
+        "total_ad_spend_minor": 3000,
+        "total_verified_gross_profit_minor": 10400,
+        "total_new_customer_profit_minor": 10400,
+        "verified_new_customers": 2,
+        "exported_orders": 2,
+        "cohort_state": "MATURED",
+        "recommendation_withdrawal_required": false
+      }
+    }
+  }
+}
