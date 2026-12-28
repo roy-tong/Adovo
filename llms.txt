@@ -2,7 +2,7 @@
 
 > Test what converts. Scale what pays back. / 测出真转化，放大真回款。
 
-- Product: Adovo (`v2.1.5` preview, advancing to unified native Rust `ovo adovo` runtime; consolidates Growovo organic/B2B outreach & Folovo marketing creative/lander checks)
+- Product: Adovo (`v2.2.0` preview, advancing to unified native Rust `ovo adovo` runtime; consolidates Growovo organic/B2B outreach & Folovo marketing creative/lander checks)
 - Family: OVO Lab (AI-Native Professional Services)
 - Role: Unified Full-Channel Commercial Growth Engine (Paid Acquisition + Organic Social & B2B Outreach + Creative/Landing-Page Compliance + 3-Tier Net-Profit Attribution)
 - Surfaces: CLI (`adovo <audit|creative|paid|organic|mandate|ledger|pilot|serve|status|demo>`, `--help-all` for flat commands, plus `mkt` compatibility alias), MCP (`adovo-mcp`, 10-tool task profile), Skill (`skills/adovo/SKILL.md`), Web Console (`adovo serve` on `:8787`: `/audit`, `/campaigns/new`, `/inbox`)
