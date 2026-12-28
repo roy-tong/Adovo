@@ -21,7 +21,7 @@ def parse_utc(value: str) -> datetime:
 
 def order_identity(order: Mapping[str, Any], index: int = 0) -> Tuple[str, str, str]:
     return (
-        str(order.get("merchant_id") or "default"),
+        str(order.get("merchant_id") or order.get("shop_domain") or order.get("storefront_domain") or order.get("store_id") or "default"),
         str(order.get("storefront_platform") or "unknown").lower(),
         str(order.get("order_id") or ("ord_%d" % (index + 1))),
     )
@@ -190,7 +190,7 @@ def public_order_line(view: Mapping[str, Any], *, arm_id: str, pain_id: str, cha
     first = view["is_first_order"]
     include_profit = first is True
     order = view["order"]
-    merchant_id = str(order.get("merchant_id") or "default")
+    merchant_id = str(order.get("merchant_id") or order.get("shop_domain") or order.get("storefront_domain") or order.get("store_id") or "default")
     platform = str(order.get("storefront_platform") or "unknown")
     return {
         "order_id": view["order_id"],

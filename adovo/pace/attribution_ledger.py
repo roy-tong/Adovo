@@ -148,6 +148,9 @@ def reconcile_three_tier_ledger(
                     "verified_new_customers": 0,
                     "repeat_orders": 0,
                     "unknown_first_order_orders": 0,
+                    "unclassified_customer_orders": 0,
+                    "maturing_new_customer_orders": 0,
+                    "mature_verified_net_cash_minor": 0,
                     "refund_and_chargeback_minor": 0,
                     "verified_net_cash_minor": 0,
                     "verified_new_customer_net_cash_minor": 0,
@@ -202,10 +205,14 @@ def reconcile_three_tier_ledger(
         if view["net_cash_minor"] > 0:
             target["settled_orders"] += 1
             target["verified_net_cash_minor"] += view["net_cash_minor"]
+            if view["maturity_state"] == "MATURED":
+                target["mature_verified_net_cash_minor"] += view["net_cash_minor"]
         if view["maturity_state"] != "MATURED":
             target["maturing_orders"] += 1
         first = view["is_first_order"]
         if first is True:
+            if view["maturity_state"] != "MATURED":
+                target["maturing_new_customer_orders"] += 1
             if view["net_cash_minor"] > 0:
                 target["verified_new_customers"] += 1
                 target["verified_new_customer_net_cash_minor"] += view["net_cash_minor"]
@@ -215,6 +222,7 @@ def reconcile_three_tier_ledger(
             target["verified_new_customer_profit_minor"] += view["contribution_minor"]
         elif first is None:
             target["unknown_first_order_orders"] += 1
+            target["unclassified_customer_orders"] += 1
             target["verified_gross_profit_minor"] += view["contribution_minor"]
             target["pending_customer_contribution_minor"] += view["contribution_minor"]
         order_lines.append(public_order_line(view, arm_id=arm_id, pain_id=pain_id, channel=channel))
@@ -267,6 +275,11 @@ def reconcile_three_tier_ledger(
         rollup["verified_nc_cac_minor"] = int(round(rollup["spend_minor"] / float(rollup["verified_new_customers"]))) if rollup["verified_new_customers"] > 0 and rollup["spend_minor"] > 0 else None
         rollup["verified_poas"] = round(rollup["verified_gross_profit_minor"] / float(rollup["spend_minor"]), 3) if rollup["spend_minor"] > 0 else None
 
+    pending_reconciliation_orders = [
+        line for line in order_lines if set(line.get("issue_codes") or []) & _BLOCKING_SETTLEMENT_ISSUES
+    ]
+    snapshot_discrepancy_count = sum(1 for view in order_views if view["order"].get("superseded_input_digests"))
+    cross_channel_claim_orders = sum(max(0, len(view["order"].get("claimed_channels") or []) - 1) for view in order_views)
     previous = store.load_artifact("ledgers", supersedes_ledger_id) if supersedes_ledger_id else None
     resolved_period_id = str(period_id or (previous or {}).get("period_id") or mandate.get("period_id") or "%s:%s" % (plan_id, as_of.date().isoformat()))
     if previous:
@@ -310,7 +323,16 @@ def reconcile_three_tier_ledger(
             "storefront_mer": round(total_store_net_cash_minor / float(total_spend_minor), 3) if total_spend_minor > 0 else None,
             "duplicate_order_replays": sum(int(view["order"].get("duplicate_input_count") or 0) for view in order_views),
             "reconciliation_issue_count": len(issues),
+            "unclassified_customer_orders": sum(row["tier3_verified"]["unclassified_customer_orders"] for row in buckets.values()),
+            "maturing_new_customer_orders": sum(row["tier3_verified"]["maturing_new_customer_orders"] for row in buckets.values()),
+            "duplicate_order_rows_ignored": sum(int(view["order"].get("duplicate_input_count") or 0) for view in order_views),
+            "snapshot_discrepancy_orders": snapshot_discrepancy_count,
+            "cross_channel_claim_orders": cross_channel_claim_orders,
+            "pending_reconciliation_order_count": len(pending_reconciliation_orders),
+            "order_totals_from_business_ledger": True,
         },
+        "pending_reconciliation_orders": pending_reconciliation_orders,
+        "verdict": "UNPROVEN" if pending_reconciliation_orders and not buckets else ("PASS_WITH_GAP" if pending_reconciliation_orders or snapshot_discrepancy_count or cross_channel_claim_orders or any_maturing else "PASS"),
         "rows": sorted(buckets.values(), key=lambda item: (item["pain_node_id"], item["arm_id"])),
         "by_pain": sorted(pain_rollup.values(), key=lambda item: item["pain_node_id"]),
         "order_lines": sorted(order_lines, key=lambda item: item["order_id"]),
@@ -348,7 +370,10 @@ def reconcile_three_tier_ledger(
         if isinstance(state, dict) and state.get("latest_ledger_id"):
             candidate = store.load_artifact("ledgers", str(state["latest_ledger_id"]))
             if candidate.get("plan_id") == plan_id and candidate.get("input_fingerprint") == ledger["input_fingerprint"]:
-                return candidate
+                summary = dict(candidate["summary"])
+                for field in ("duplicate_order_replays", "duplicate_order_rows_ignored"):
+                    summary[field] = ledger["summary"][field]
+                return dict(candidate, summary=summary)
     store.save_artifact("ledgers", ledger_id, ledger)
     if previous:
         _finalize_ledger_transition(store, ledger)

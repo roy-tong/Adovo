@@ -110,11 +110,10 @@ class WeChatDataCubeReadTest(unittest.TestCase):
             baseline_daily_reads=300,
             currency="CNY",
         )
-        self.assertEqual(1800, merged[0]["reads"])
-        # total_inc = 1800 - 300 = 1500; attributed = 1000 -> spillover = 1.5x
-        self.assertEqual(1.5, rec["boost_dynamics"]["spillover_multiplier"])
-        # 08:00 marginal share = 32/400 = 0.08; 12:00 marginal share = 12/600 = 0.02 -> decay detected!
-        self.assertTrue(rec["boost_dynamics"]["share_rate_decay"])
+        self.assertIsNone(merged[0]["reads"])
+        self.assertEqual(1800, rec["observed_tier"]["account_daily_totals"][0]["reads"])
+        self.assertIsNone(rec["platform_tier"]["platform_results"])
+        self.assertIsNone(rec["boost_dynamics"]["spillover_multiplier"])
 
         # Full pilot sync end-to-end
         with tempfile.TemporaryDirectory() as td:
@@ -154,7 +153,9 @@ class WeChatDataCubeReadTest(unittest.TestCase):
             finally:
                 os.environ.pop("ADOVO_WECHAT_ACCESS_TOKEN", None)
             self.assertIn("Adovo 每日决策单", out["brief"]["markdown"])
-            self.assertEqual(1.5, out["reconciled"]["boost_dynamics"]["spillover_multiplier"])
+            self.assertIn("真实增量未知", out["brief"]["sections"]["verified_results"])
+            self.assertIsNone(out["reconciled"]["boost_dynamics"]["spillover_multiplier"])
+            self.assertEqual(1800, out["reconciled"]["observed_tier"]["account_daily_totals"][0]["reads"])
 
 
 if __name__ == "__main__":

@@ -163,21 +163,40 @@ def export_diagnostic_feedback(
     min_poas = float(mandate["targets"]["min_poas_x100"]) / 100.0
 
     signals: List[Dict[str, Any]] = []
+    ledger_sha = canonical_sha256(ledger)
     for row in ledger["rows"]:
         if row["pain_node_id"] == "unattributed":
             continue
         t1 = row["tier1_platform"]
         t2 = row["tier2_observed"]
         t3 = row["tier3_verified"]
+        spend = int(t1["spend_minor"])
         clicks = int(t1["clicks"])
         impressions = int(t1["impressions"])
         ctr = (clicks / float(impressions)) if impressions > 0 else 0.0
         cac = t3["verified_nc_cac_minor"]
         poas = t3["verified_poas"]
+        export_policy = "conditional_recommendation"
+        legacy_action_suppressed = False
+        decision_scope = "Mature verified cohort in this channel, creative and attribution window only."
 
         minimum_samples = int(mandate["targets"].get("min_matured_new_customers", 2))
         weak_economics = t3["verified_new_customers"] == 0 or (poas is not None and poas < min_poas)
-        if row.get("cohort_state", ledger["cohort_state"]) == "UNRECONCILED" or t3["cohort_state"] == "UNRECONCILED":
+        if spend <= 0:
+            classification = "INSUFFICIENT_SIGNAL"
+            export_policy = "observation_only"
+            legacy_action_suppressed = True
+            decision_scope = "Zero recorded spend; no paid hypothesis test or pain falsification is supported."
+            askovo_action = "Observation only: zero paid spend for pain_node_id=%s; treat as untested." % row["pain_node_id"]
+            folovo_growovo_action = "Inspect delivery, review status and tracking before changing the angle."
+        elif impressions <= 0:
+            classification = "INSUFFICIENT_SIGNAL"
+            export_policy = "observation_only"
+            legacy_action_suppressed = True
+            decision_scope = "Spend exists but the impression denominator is missing."
+            askovo_action = "Observation only: missing impressions for pain_node_id=%s; do not infer a winner or counter-evidence." % row["pain_node_id"]
+            folovo_growovo_action = "Collect complete exposure metrics before judging creative or angle."
+        elif row.get("cohort_state", ledger["cohort_state"]) == "UNRECONCILED" or t3["cohort_state"] == "UNRECONCILED":
             classification = "RECONCILIATION_REQUIRED"
             askovo_action = "Keep commercial conclusions unchanged until order and settlement differences are resolved."
             folovo_growovo_action = "Hold budget and content changes; inspect the order difference table first."
@@ -210,6 +229,10 @@ def export_diagnostic_feedback(
             askovo_action = "CTR %.2f%% and current economics require more evidence; they do not falsify pain_node_id=%s." % (ctr * 100.0, row["pain_node_id"])
             folovo_growovo_action = "Keep the angle under review rather than retiring it from a proxy metric."
 
+        if classification not in ("SCALE_WINNER", "STOREFRONT_CHECKOUT_BOTTLENECK"):
+            export_policy = "observation_only"
+            legacy_action_suppressed = True
+
         signals.append(
             {
                 "pain_node_id": row["pain_node_id"],
@@ -218,11 +241,17 @@ def export_diagnostic_feedback(
                 "classification": classification,
                 "decision_status": "ACTIVE",
                 "scale_eligible": classification == "SCALE_WINNER",
-                "observed_ctr": round(ctr, 4),
+                "observed_ctr": round(ctr, 4) if impressions > 0 else None,
                 "add_to_cart": t2["add_to_cart"],
                 "verified_new_customers": t3["verified_new_customers"],
                 "verified_nc_cac_minor": cac,
                 "verified_poas": poas,
+                "signal_strength": "MATURE_VERIFIED" if export_policy == "conditional_recommendation" else "OBSERVATION_ONLY",
+                "decision_scope": decision_scope,
+                "export_policy": export_policy,
+                "legacy_action_suppressed": legacy_action_suppressed,
+                "source_ledger_id": ledger_id,
+                "source_ledger_sha256": ledger_sha,
                 "askovo_recommendation": askovo_action,
                 "folovo_growovo_recommendation": folovo_growovo_action,
             }
@@ -235,6 +264,7 @@ def export_diagnostic_feedback(
         "ledger_id": ledger_id,
         "plan_id": ledger["plan_id"],
         "cohort_state": ledger["cohort_state"],
+        "ledger_sha256": ledger_sha,
         "status": "ACTIVE",
         "signals": signals,
         "created_at": utc_now_iso(),
@@ -527,3 +557,36 @@ def project_family_task_surfaces(store: PaceStore, *, task_id: str = "task_adovo
         "resume_ref": "workspace.json",
     }
     return {"task_state": task_state, "task_result": task_result}
+
+
+def retract_diagnostic_feedback(
+    store: PaceStore,
+    *,
+    feedback_id: str,
+    reason: str,
+    replacement_feedback_id: Optional[str] = None,
+    corrected_ledger_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Retract exported feedback and persist the period-level withdrawal decision."""
+    doc = store.load_artifact("exports", feedback_id)
+    ledger_id = str(doc.get("ledger_id") or "")
+    if not ledger_id:
+        raise ValueError("feedback has no source ledger")
+    change_id = "retract_" + canonical_sha256({"feedback_id": feedback_id, "reason": reason, "corrected_ledger_id": corrected_ledger_id})[:20]
+    supersede_ledger_recommendations(store, ledger_id=ledger_id, change_id=change_id, reason=str(reason), impact={"schema": "adovo.diagnostic-feedback/1"})
+    doc = store.load_artifact("exports", feedback_id)
+    now = utc_now_iso()
+    doc["status"] = "RETRACTED"
+    doc["retracted_at"] = now
+    doc["retraction_reason"] = str(reason)
+    if replacement_feedback_id:
+        doc["replacement_feedback_id"] = replacement_feedback_id
+    doc["export_policy"] = "retracted_do_not_consume"
+    store.save_artifact("exports", feedback_id, doc)
+    event = {
+        "feedback_id": feedback_id, "action": "RETRACTED", "reason": str(reason),
+        "replacement_feedback_id": replacement_feedback_id,
+        "corrected_ledger_id": corrected_ledger_id, "at": now,
+    }
+    ensure_event(store, "family.feedback_retracted", {"feedback_id": feedback_id, "action": "RETRACTED"})
+    return {"retraction": event, "feedback": doc}

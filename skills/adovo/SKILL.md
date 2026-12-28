@@ -89,3 +89,15 @@ When handling open-ended paid-growth or independent-store requests via `ovo` CLI
 3. **Compare, Combine, or Invent:** Select zero, one, or multiple catalog `choices`, or propose out-of-catalog ideas in `novel_proposals`. Record explicit `tradeoffs` (with rationale) whenever strategies have tension, and attach `strategy_ids` + `depends_on` to every action node.
 4. **Verify & Commit via Rust (`ovo_session_check` → `ovo_session_commit`):** Let the Rust kernel validate fact freshness, exclusions, capacity overlaps, PDP/DNA/Geo-Holdout gates, and Ed25519 trust-store authorization before any external side effect.
 5. **Observe & Re-plan (`ovo_session_observe`):** Whenever new facts, budget/stock changes, or user prohibitions arrive, call `ovo_session_observe` (`add_forbidden_actions` / `add_excluded_strategies` / updated `resource_capacities`). Re-plan only the returned `invalidated_nodes` while preserving unaffected committed actions.
+
+## Continuous delegation and cross-session resume (AD-15 / AD-16)
+
+When the user says "继续" (continue), "再补一波数据" (update), or returns days later, do not ask them to restate history. Use the shared `ops` service (identical across CLI `adovo ops --op ...`, MCP extended ops, and Web `/api/ops`):
+
+- `adovo ops --op review --input review.json` (or `{}`) -> resumes the active account/project pilot, budget version, open items, unconfirmed actions and remaining budget (`null` with `balance_unknown: true` when unknown; never read unknown as 0).
+- `adovo ops --op observe --input obs.json` -> ingests cumulative order snapshots (`snapshots`, `article_id`, `expected_order_ids`, `start`, `end`, `currency`, `target_read_cost_minor`, `business_goal`). Re-importing the same screenshot never double-counts. If one order is missing, only ask for that order (`missing_order_ids`), and `delta` stays `null` until complete.
+- `adovo ops --op action_state` -> records `action_type` (`pause`, `manual_operator_card`, `new_commitment`) and optional `receipt`. Manual cards without a receipt and operator self-reports of a stop never clear open remote exposure; only `receipt_type: "platform_readback"` with `remote_status: "PAUSED"` confirms stop.
+- `adovo ops --op close` -> closes a local review period only; it never pauses remote orders.
+- Never claim background monitoring unless the host actually scheduled a job: Adovo's resume card states whether it is waiting for the user's next "继续".
+
+The `custody_drill` op and `feedback_retract` op verify offline action-state invariants and retract stale cross-product feedback by reference. Passing an offline drill is not L3 acceptance.
