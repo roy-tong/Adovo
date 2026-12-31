@@ -2,6 +2,16 @@
 # Runs INSIDE a manylinux/musllinux container with /io mounted to Adovo checkout root.
 set -euo pipefail
 
+# Docker may pass CARGO_BUILD_TARGET="" for native target; Cargo treats present-empty as an explicit empty target.
+if [ -z "${CARGO_BUILD_TARGET:-}" ]; then
+  unset CARGO_BUILD_TARGET
+fi
+
+# Return ownership of container-written workspace dirs to the host runner (also runs on failure via EXIT trap).
+if [ -n "${HOST_UID:-}" ] && [ -n "${HOST_GID:-}" ]; then
+  trap 'chown -R "$HOST_UID:$HOST_GID" /io/wheel-out /io/src-tree 2>/dev/null || true' EXIT
+fi
+
 export PATH="$HOME/.cargo/bin:$PATH"
 if ! command -v curl >/dev/null 2>&1; then
   if command -v apk >/dev/null 2>&1; then

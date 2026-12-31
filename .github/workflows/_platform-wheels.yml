@@ -97,6 +97,7 @@ jobs:
         run: |
           set -euo pipefail
           docker run --rm --platform "${{ matrix.docker_platform }}" \
+            -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
             -e ADOVO_WHEEL_PLATFORM="${{ matrix.platform_tag }}" \
             -e CARGO_BUILD_TARGET="${{ matrix.cargo_target }}" \
             -e CARGO_TARGET_DIR=/tmp/cargo-target \
