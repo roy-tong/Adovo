@@ -1,0 +1,509 @@
+{
+  "cli_command_flags": {
+    "activate": [
+      "--account-id",
+      "--adapter",
+      "--approval-id",
+      "--claim-key",
+      "--help",
+      "-h"
+    ],
+    "apply-impact": [
+      "--help",
+      "--input",
+      "-h"
+    ],
+    "apply-rebalance": [
+      "--approval-id",
+      "--help",
+      "--rebalance-id",
+      "-h"
+    ],
+    "approval-authority": [
+      "--help",
+      "-h"
+    ],
+    "approve": [
+      "--action",
+      "--actor",
+      "--help",
+      "--note",
+      "--role",
+      "--target",
+      "-h"
+    ],
+    "audit": [
+      "--help",
+      "--input",
+      "-h"
+    ],
+    "channels": [
+      "--help",
+      "--region",
+      "-h"
+    ],
+    "check-match": [
+      "--help",
+      "--plan-id",
+      "--snapshots",
+      "-h"
+    ],
+    "checkup": [
+      "--channel",
+      "--currency",
+      "--deep-review",
+      "--help",
+      "--list-presets",
+      "--outreach",
+      "--preset",
+      "--prospect",
+      "--url",
+      "-h"
+    ],
+    "connector": [
+      "--account-id",
+      "--help",
+      "--input",
+      "--op",
+      "--provider",
+      "-h"
+    ],
+    "creative": [
+      "--help",
+      "-h"
+    ],
+    "demo": [
+      "--help",
+      "--json",
+      "--out-dir",
+      "-h"
+    ],
+    "export-family": [
+      "--help",
+      "--ledger-id",
+      "--run-id",
+      "--storefront-domain",
+      "--task-id",
+      "-h"
+    ],
+    "export-offline": [
+      "--format",
+      "--help",
+      "--plan-id",
+      "--platform",
+      "-h"
+    ],
+    "export-profit-signals": [
+      "--as-of",
+      "--conversion-name",
+      "--csv-out",
+      "--help",
+      "--loss-policy",
+      "--orders",
+      "-h"
+    ],
+    "export-proof": [
+      "--contract-id",
+      "--help",
+      "--out-dir",
+      "-h"
+    ],
+    "export-vidovo": [
+      "--aspects",
+      "--footage",
+      "--help",
+      "--plan-id",
+      "-h"
+    ],
+    "fatigue": [
+      "--help",
+      "--input",
+      "-h"
+    ],
+    "geo-lift": [
+      "--help",
+      "--input",
+      "-h"
+    ],
+    "guard": [
+      "--account-id",
+      "--adapter",
+      "--help",
+      "--notify",
+      "--probe-live",
+      "--telemetry",
+      "--webhook-url",
+      "-h"
+    ],
+    "import": [
+      "--ad-csv",
+      "--brand-terms",
+      "--channel",
+      "--currency",
+      "--gateway-csv",
+      "--help",
+      "--order-csv",
+      "--storefront-platform",
+      "-h"
+    ],
+    "inbox": [
+      "--help",
+      "--preview-out",
+      "-h"
+    ],
+    "mandate": [
+      "--help",
+      "-h"
+    ],
+    "margin-guard": [
+      "--help",
+      "--input",
+      "-h"
+    ],
+    "multi-market": [
+      "--help",
+      "--input",
+      "-h"
+    ],
+    "next": [
+      "--help",
+      "-h"
+    ],
+    "ops": [
+      "--adapter",
+      "--help",
+      "--input",
+      "--op",
+      "-h"
+    ],
+    "pacing": [
+      "--budget-minor",
+      "--currency",
+      "--days",
+      "--help",
+      "--primary-channel",
+      "--readiness-score",
+      "--secondary-channel",
+      "--secondary-share-pct",
+      "--shape",
+      "--target-cac-minor",
+      "-h"
+    ],
+    "pilot": [
+      "--help",
+      "-h"
+    ],
+    "plan": [
+      "--help",
+      "--spec",
+      "-h"
+    ],
+    "playbook": [
+      "--channel",
+      "--help",
+      "--objective",
+      "-h"
+    ],
+    "probe-url": [
+      "--help",
+      "--no-persist",
+      "--url",
+      "-h"
+    ],
+    "project-angles": [
+      "--help",
+      "--reasoning",
+      "--study-id",
+      "-h"
+    ],
+    "rebalance": [
+      "--help",
+      "--input",
+      "-h"
+    ],
+    "reconcile": [
+      "--help",
+      "--input",
+      "-h"
+    ],
+    "report": [
+      "--help",
+      "--out",
+      "-h"
+    ],
+    "run-audit": [
+      "--help",
+      "--input",
+      "-h"
+    ],
+    "serve": [
+      "--help",
+      "--host",
+      "--no-demo",
+      "--port",
+      "-h"
+    ],
+    "skill": [
+      "--help",
+      "-h"
+    ],
+    "stage": [
+      "--account-id",
+      "--adapter",
+      "--help",
+      "--match-id",
+      "--plan-id",
+      "-h"
+    ],
+    "status": [
+      "--help",
+      "-h"
+    ],
+    "strategy": [
+      "--compare",
+      "--help",
+      "--input",
+      "-h"
+    ],
+    "sync": [
+      "--help",
+      "--projection-id",
+      "--reasoning",
+      "-h"
+    ]
+  },
+  "cli_commands": [
+    "activate",
+    "apply-impact",
+    "apply-rebalance",
+    "approval-authority",
+    "approve",
+    "audit",
+    "channels",
+    "check-match",
+    "checkup",
+    "connector",
+    "creative",
+    "demo",
+    "export-family",
+    "export-offline",
+    "export-profit-signals",
+    "export-proof",
+    "export-vidovo",
+    "fatigue",
+    "geo-lift",
+    "guard",
+    "import",
+    "inbox",
+    "mandate",
+    "margin-guard",
+    "multi-market",
+    "next",
+    "ops",
+    "pacing",
+    "pilot",
+    "plan",
+    "playbook",
+    "probe-url",
+    "project-angles",
+    "rebalance",
+    "reconcile",
+    "report",
+    "run-audit",
+    "serve",
+    "skill",
+    "stage",
+    "status",
+    "strategy",
+    "sync"
+  ],
+  "live_api_channels": [
+    "meta",
+    "google",
+    "tiktok"
+  ],
+  "mcp_tool_specs": [
+    {
+      "name": "adovo_status",
+      "properties": [
+        "workspace"
+      ],
+      "required": []
+    },
+    {
+      "name": "adovo_next",
+      "properties": [
+        "payload",
+        "pilot_op",
+        "step",
+        "workspace"
+      ],
+      "required": []
+    },
+    {
+      "name": "adovo_draft_mandate",
+      "properties": [
+        "arm_stop_loss_minor",
+        "attempt_self_sign",
+        "brand_name",
+        "channels",
+        "currency",
+        "daily_account_cap_minor",
+        "exclude_existing_customers_sha256",
+        "storefront_domain",
+        "storefront_platform",
+        "target_nc_cac_minor",
+        "workspace"
+      ],
+      "required": [
+        "arm_stop_loss_minor",
+        "brand_name",
+        "channels",
+        "currency",
+        "daily_account_cap_minor",
+        "storefront_domain",
+        "storefront_platform",
+        "target_nc_cac_minor"
+      ]
+    },
+    {
+      "name": "adovo_audit_signals",
+      "properties": [
+        "ad_rows",
+        "brand_terms",
+        "capi_events",
+        "channel",
+        "currency",
+        "gateway_settlements",
+        "include_outreach_template",
+        "probe_url",
+        "readiness_preset",
+        "readiness_url",
+        "storefront_orders",
+        "storefront_platform",
+        "url_traces",
+        "workspace"
+      ],
+      "required": []
+    },
+    {
+      "name": "adovo_project_angles",
+      "properties": [
+        "reasoning_path",
+        "structured_only",
+        "study_id",
+        "workspace"
+      ],
+      "required": [
+        "reasoning_path"
+      ]
+    },
+    {
+      "name": "adovo_plan_experiment",
+      "properties": [
+        "arms",
+        "campaign_name",
+        "channel",
+        "control_nc_cac_minor",
+        "objective",
+        "op",
+        "projection_id",
+        "request",
+        "workspace"
+      ],
+      "required": []
+    },
+    {
+      "name": "adovo_check_match",
+      "properties": [
+        "page_snapshots",
+        "plan_id",
+        "workspace"
+      ],
+      "required": [
+        "page_snapshots",
+        "plan_id"
+      ]
+    },
+    {
+      "name": "adovo_stage_paused",
+      "properties": [
+        "activate_claim_key",
+        "adapter",
+        "approval_id",
+        "match_id",
+        "plan_id",
+        "workspace"
+      ],
+      "required": []
+    },
+    {
+      "name": "adovo_reconcile",
+      "properties": [
+        "as_of_date",
+        "currency",
+        "gateway_settlements",
+        "observed_sessions",
+        "op",
+        "payload",
+        "plan_id",
+        "platform_rows",
+        "storefront_orders",
+        "storefront_platform",
+        "workspace"
+      ],
+      "required": []
+    },
+    {
+      "name": "adovo_export_family",
+      "properties": [
+        "ledger_id",
+        "op",
+        "payload",
+        "run_id",
+        "task_id",
+        "workspace"
+      ],
+      "required": []
+    },
+    {
+      "name": "adovo_guard_tick",
+      "properties": [
+        "live_telemetry",
+        "workspace"
+      ],
+      "required": [
+        "live_telemetry"
+      ]
+    },
+    {
+      "name": "adovo_sync_upstream",
+      "properties": [
+        "export_offline_plan_id",
+        "op",
+        "plan_id",
+        "projection_id",
+        "reasoning_path",
+        "role_approval",
+        "workspace"
+      ],
+      "required": []
+    }
+  ],
+  "mcp_visible_counts_default": {
+    "full": 12,
+    "task": 10
+  },
+  "task_tool_names": [
+    "adovo_status",
+    "adovo_next",
+    "adovo_draft_mandate",
+    "adovo_audit_signals",
+    "adovo_project_angles",
+    "adovo_plan_experiment",
+    "adovo_check_match",
+    "adovo_stage_paused",
+    "adovo_reconcile",
+    "adovo_export_family"
+  ]
+}

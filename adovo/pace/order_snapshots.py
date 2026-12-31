@@ -10,8 +10,13 @@ from ..store import PaceStore
 SNAPSHOT_FIELDS = ("spend_minor", "reads", "shares", "follows")
 
 
+def _snapshot_connect(store: PaceStore):
+    return getattr(store, "_connect_cache", store._connect)()
+
+
 def _ensure_table(store: PaceStore) -> None:
-    with store._connect() as conn:
+    conn = _snapshot_connect(store)
+    try:
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS order_snapshots (
@@ -32,6 +37,9 @@ def _ensure_table(store: PaceStore) -> None:
             )
             """
         )
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def _parse_instant(value: str) -> tuple[str, int]:
@@ -83,7 +91,7 @@ def ingest_order_snapshots(
 
     inserted = 0
     ignored_duplicates = 0
-    conn = store._connect()
+    conn = _snapshot_connect(store)
     try:
         conn.execute("BEGIN IMMEDIATE")
         for row in prepared:
@@ -152,7 +160,7 @@ def compute_order_window(
     if end_epoch <= start_epoch:
         raise ValueError("end must be after start")
 
-    conn = store._connect()
+    conn = _snapshot_connect(store)
     try:
         rows = conn.execute(
             "SELECT order_id, article_id, observed_epoch, observed_at, revision, currency, spend_minor, reads, shares, follows "

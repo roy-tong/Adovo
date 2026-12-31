@@ -1,11 +1,27 @@
-"""Local-first PACE workspace store: SQLite WAL state + hash-chained event ledger."""
+"""Local-first PACE workspace store.
+
+Two physically separated SQLite databases plus the append-only JSONL mirror:
+- ``pace.sqlite3`` (transaction ledger DB): ``mutation_claims`` (``claim_key``
+  primary key), ledger/transaction ``artifacts`` index, and the append-only
+  ``ledger_events`` table protected by SQLite ``BEFORE UPDATE`` / ``BEFORE DELETE``
+  ``RAISE(ABORT)`` triggers. Opened in WAL mode with ``synchronous=FULL``; write
+  transactions run through ``BEGIN IMMEDIATE``.
+- ``pace_cache.sqlite3`` (disposable cache / relationship-memory DB):
+  ``order_snapshots`` and cache/memory ``artifacts`` index (``memory``,
+  ``scrape_cache``, ``cache`` kinds). ``synchronous=NORMAL``; can be deleted and
+  rebuilt without touching claims, decisions or the hash-chained event ledger.
+
+``events.jsonl`` and ``ledger_events`` mirror each other with crash recovery that
+only fills missing tail records and fails closed on conflicting hashes.
+"""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sqlite3
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional
 
 from .file_lock import atomic_write_json, exclusive_lock
 from .schemas import (
@@ -16,6 +32,7 @@ from .schemas import (
 )
 
 GENESIS_HASH = "0" * 64
+CACHE_ARTIFACT_KINDS = frozenset({"memory", "scrape_cache", "cache"})
 
 
 def resolve_workspace_root(workspace: Optional[str | Path] = None) -> Path:
@@ -27,6 +44,10 @@ def resolve_workspace_root(workspace: Optional[str | Path] = None) -> Path:
     return (Path.cwd() / ".adovo").resolve()
 
 
+def _row_event_hash(row: Dict[str, Any]) -> str:
+    return str(row.get("hash") or "")
+
+
 class PaceStore:
     """Deterministic local workspace store for Adovo projects."""
 
@@ -36,6 +57,7 @@ class PaceStore:
         self.events_file = self.root / "events.jsonl"
         self.state_file = self.root / "workspace.json"
         self.db_file = self.root / "pace.sqlite3"
+        self.cache_db_file = self.root / "pace_cache.sqlite3"
         for subdir in (
             "mandates",
             "audits",
@@ -52,6 +74,7 @@ class PaceStore:
         ):
             (self.root / subdir).mkdir(parents=True, exist_ok=True)
         self._init_db()
+        self._init_cache_db()
         if not self.state_file.is_file():
             self._write_initial_state()
 
@@ -60,10 +83,71 @@ class PaceStore:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA synchronous=FULL")
+        conn.execute("PRAGMA busy_timeout=15000")
         return conn
 
+    def _connect_cache(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(str(self.cache_db_file), timeout=15.0)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA synchronous=NORMAL")
+        conn.execute("PRAGMA busy_timeout=15000")
+        return conn
+
+    def _conn_for_kind(self, kind: str) -> sqlite3.Connection:
+        return self._connect_cache() if kind in CACHE_ARTIFACT_KINDS else self._connect()
+
+    @contextlib.contextmanager
+    def immediate_transaction(self, *, cache: bool = False) -> Iterator[sqlite3.Connection]:
+        conn = self._connect_cache() if cache else self._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def _read_event_lines(self) -> List[Dict[str, Any]]:
+        if not self.events_file.is_file():
+            return []
+        lines = [ln for ln in self.events_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        return [json.loads(ln) for ln in lines]
+
+    def _reconcile_ledgers_locked(self, conn: sqlite3.Connection) -> List[Dict[str, Any]]:
+        records = self._read_event_lines()
+        db_rows = conn.execute("SELECT seq, hash, body_json FROM ledger_events ORDER BY seq").fetchall()
+        shared = min(len(records), len(db_rows))
+        for idx in range(shared):
+            row = db_rows[idx]
+            body = json.loads(str(row["body_json"]))
+            if int(row["seq"]) != idx + 1 or str(row["hash"]) != str(body.get("hash")) or str(row["hash"]) != str(records[idx].get("hash")):
+                raise RuntimeError("append-only ledger mirror divergence at seq %d" % (idx + 1))
+        if len(records) < len(db_rows):
+            with open(self.events_file, "a", encoding="utf-8") as handle:
+                for idx in range(len(records), len(db_rows)):
+                    handle.write(str(db_rows[idx]["body_json"]) + "\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            records = self._read_event_lines()
+        elif len(db_rows) < len(records):
+            for rec in records[len(db_rows):]:
+                conn.execute(
+                    "INSERT INTO ledger_events(seq, event_type, actor, prev_hash, hash, body_json, recorded_at) VALUES (?,?,?,?,?,?,?)",
+                    (
+                        int(rec["seq"]), str(rec["event_type"]), str(rec.get("actor") or "system"),
+                        str(rec["prev_hash"]), str(rec["hash"]),
+                        json.dumps(rec, sort_keys=True, ensure_ascii=False), str(rec.get("timestamp") or ""),
+                    ),
+                )
+        return records
+
     def _init_db(self) -> None:
-        with self._connect() as conn:
+        with self.immediate_transaction() as conn:
             conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS mutation_claims (
@@ -89,8 +173,86 @@ class PaceStore:
                     created_at TEXT NOT NULL,
                     PRIMARY KEY (kind, artifact_id)
                 );
+                CREATE TABLE IF NOT EXISTS ledger_events (
+                    seq INTEGER PRIMARY KEY,
+                    event_type TEXT NOT NULL,
+                    actor TEXT NOT NULL,
+                    prev_hash TEXT NOT NULL UNIQUE,
+                    hash TEXT NOT NULL UNIQUE,
+                    body_json TEXT NOT NULL,
+                    recorded_at TEXT NOT NULL
+                );
+                CREATE TRIGGER IF NOT EXISTS ledger_events_no_update
+                BEFORE UPDATE ON ledger_events
+                BEGIN
+                    SELECT RAISE(ABORT, 'ledger_events is append-only');
+                END;
+                CREATE TRIGGER IF NOT EXISTS ledger_events_no_delete
+                BEFORE DELETE ON ledger_events
+                BEGIN
+                    SELECT RAISE(ABORT, 'ledger_events is append-only');
+                END;
                 """
             )
+            self._reconcile_ledgers_locked(conn)
+
+    def _init_cache_db(self) -> None:
+        with self.immediate_transaction(cache=True) as cconn:
+            cconn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS artifacts (
+                    kind TEXT NOT NULL,
+                    artifact_id TEXT NOT NULL,
+                    sha256 TEXT NOT NULL,
+                    rel_path TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (kind, artifact_id)
+                );
+                CREATE TABLE IF NOT EXISTS order_snapshots (
+                    project_key TEXT NOT NULL,
+                    article_id TEXT NOT NULL,
+                    order_id TEXT NOT NULL,
+                    observed_at TEXT NOT NULL,
+                    observed_epoch INTEGER NOT NULL,
+                    revision INTEGER NOT NULL,
+                    currency TEXT NOT NULL,
+                    spend_minor INTEGER NOT NULL,
+                    reads INTEGER NOT NULL,
+                    shares INTEGER NOT NULL,
+                    follows INTEGER NOT NULL,
+                    source_ref TEXT NOT NULL DEFAULT '',
+                    ingested_at TEXT NOT NULL,
+                    PRIMARY KEY (project_key, order_id, observed_epoch, revision)
+                );
+                """
+            )
+            mem_dir = self.root / "memory"
+            if mem_dir.is_dir():
+                for fpath in sorted(mem_dir.glob("*.json")):
+                    try:
+                        payload = json.loads(fpath.read_text(encoding="utf-8"))
+                    except (OSError, json.JSONDecodeError):
+                        continue
+                    rel_path = "memory/%s" % fpath.name
+                    digest = canonical_sha256(payload)
+                    cconn.execute(
+                        "INSERT OR REPLACE INTO artifacts(kind, artifact_id, sha256, rel_path, created_at) VALUES (?,?,?,?,?)",
+                        ("memory", fpath.stem, digest, rel_path, utc_now_iso()),
+                    )
+
+        # One-time legacy index migration: if memory rows existed in pace.sqlite3, mirror any missing into cache DB.
+        lconn = self._connect()
+        try:
+            legacy = lconn.execute("SELECT artifact_id, sha256, rel_path, created_at FROM artifacts WHERE kind = 'memory'").fetchall()
+        finally:
+            lconn.close()
+        if legacy:
+            with self.immediate_transaction(cache=True) as cconn:
+                for row in legacy:
+                    cconn.execute(
+                        "INSERT OR IGNORE INTO artifacts(kind, artifact_id, sha256, rel_path, created_at) VALUES ('memory',?,?,?,?)",
+                        (row["artifact_id"], row["sha256"], row["rel_path"], row["created_at"]),
+                    )
 
     def _write_initial_state(self) -> None:
         initial = {
@@ -124,33 +286,41 @@ class PaceStore:
 
     def append_event(self, event_type: str, payload: Dict[str, Any], *, actor: str = "system") -> Dict[str, Any]:
         with exclusive_lock(self.lock_file):
-            seq = 1
-            prev_hash = GENESIS_HASH
-            if self.events_file.is_file():
-                lines = [ln for ln in self.events_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
-                if lines:
-                    last = json.loads(lines[-1])
+            with self.immediate_transaction() as conn:
+                records = self._reconcile_ledgers_locked(conn)
+                seq = 1
+                prev_hash = GENESIS_HASH
+                if records:
+                    last = records[-1]
                     seq = int(last["seq"]) + 1
                     prev_hash = str(last["hash"])
-            body = {
-                "seq": seq,
-                "timestamp": utc_now_iso(),
-                "event_type": event_type,
-                "actor": actor,
-                "payload": payload,
-                "prev_hash": prev_hash,
-            }
-            body["hash"] = canonical_sha256(body)
-            with open(self.events_file, "a", encoding="utf-8") as handle:
-                handle.write(json.dumps(body, sort_keys=True, ensure_ascii=False) + "\n")
-                handle.flush()
-                os.fsync(handle.fileno())
+                body = {
+                    "seq": seq,
+                    "timestamp": utc_now_iso(),
+                    "event_type": event_type,
+                    "actor": actor,
+                    "payload": payload,
+                    "prev_hash": prev_hash,
+                }
+                body["hash"] = canonical_sha256(body)
+                conn.execute(
+                    "INSERT INTO ledger_events(seq, event_type, actor, prev_hash, hash, body_json, recorded_at) VALUES (?,?,?,?,?,?,?)",
+                    (
+                        seq, str(event_type), str(actor), prev_hash, str(body["hash"]),
+                        json.dumps(body, sort_keys=True, ensure_ascii=False), str(body["timestamp"]),
+                    ),
+                )
+                with open(self.events_file, "a", encoding="utf-8") as handle:
+                    handle.write(json.dumps(body, sort_keys=True, ensure_ascii=False) + "\n")
+                    handle.flush()
+                    os.fsync(handle.fileno())
             return body
 
     def verify_event_chain(self) -> Dict[str, Any]:
-        if not self.events_file.is_file():
-            return {"valid": True, "count": 0, "errors": []}
-        lines = [ln for ln in self.events_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        if self.events_file.is_file():
+            lines = [ln for ln in self.events_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        else:
+            lines = []
         errors: List[str] = []
         expected_prev = GENESIS_HASH
         for idx, raw in enumerate(lines, start=1):
@@ -165,6 +335,28 @@ class PaceStore:
             if recorded_hash != actual_hash:
                 errors.append("hash tamper detected at seq %d" % idx)
             expected_prev = str(recorded_hash)
+
+        conn = self._connect()
+        try:
+            db_rows = conn.execute("SELECT seq, prev_hash, hash, body_json FROM ledger_events ORDER BY seq").fetchall()
+        finally:
+            conn.close()
+        if len(db_rows) != len(lines):
+            errors.append("sqlite ledger_events count mismatch: %d vs jsonl %d" % (len(db_rows), len(lines)))
+        for idx, row in enumerate(db_rows):
+            try:
+                body = json.loads(str(row["body_json"]))
+            except ValueError:
+                errors.append("sqlite ledger_events body_json invalid at seq %d" % (idx + 1))
+                continue
+            expected_body_hash = canonical_sha256({k: v for k, v in body.items() if k != "hash"})
+            if str(body.get("hash")) != str(row["hash"]) or str(row["hash"]) != expected_body_hash:
+                errors.append("sqlite ledger_events hash mismatch at seq %d" % (idx + 1))
+            if idx < len(lines):
+                json_rec = json.loads(lines[idx])
+                if str(json_rec.get("hash")) != str(row["hash"]):
+                    errors.append("sqlite/jsonl hash mismatch at seq %d" % (idx + 1))
+
         withdrawn_ledgers = set()
         for artifact in self.list_artifacts("decisions"):
             decision = self.load_artifact("decisions", artifact["artifact_id"])
@@ -193,7 +385,7 @@ class PaceStore:
         target = self.root / rel_path
         digest = canonical_sha256(payload)
         atomic_write_json(target, payload)
-        with self._connect() as conn:
+        with self.immediate_transaction(cache=subdir in CACHE_ARTIFACT_KINDS) as conn:
             conn.execute(
                 """
                 INSERT OR REPLACE INTO artifacts(kind, artifact_id, sha256, rel_path, created_at)
@@ -210,9 +402,12 @@ class PaceStore:
         return json.loads(target.read_text(encoding="utf-8"))
 
     def list_artifacts(self, subdir: str) -> List[Dict[str, Any]]:
-        with self._connect() as conn:
+        conn = self._conn_for_kind(subdir)
+        try:
             rows = conn.execute(
                 "SELECT artifact_id, sha256, rel_path, created_at FROM artifacts WHERE kind = ? ORDER BY created_at DESC",
                 (subdir,),
             ).fetchall()
+        finally:
+            conn.close()
         return [dict(r) for r in rows]

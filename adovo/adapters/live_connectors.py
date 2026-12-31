@@ -14,6 +14,7 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 
+from ..money_parse import decimal_to_minor, micros_to_minor
 from ..pace.mutation_gateway import AdChannelTransportError
 
 HttpTransport = Callable[[str, str, Dict[str, str], Optional[bytes], float], tuple[int, str]]
@@ -56,6 +57,8 @@ def hash_customer_emails_sha256(emails: Sequence[str]) -> List[str]:
 
 class MetaMarketingClient:
     """Meta Marketing API (Graph v21.0): read insights, sync buyer exclusion, PAUSED staging, readback, pause."""
+
+    transport_kind = "official_marketing_api"
 
     execution_mode = "live_api"
 
@@ -159,6 +162,8 @@ class MetaMarketingClient:
 
 class GoogleAdsClient:
     """Google Ads REST API (v18): Search/PMax GAQL read, brand negative keywords, PAUSED staging, pause."""
+
+    transport_kind = "official_marketing_api"
 
     execution_mode = "live_api"
 
@@ -298,6 +303,8 @@ class GoogleAdsClient:
 class TikTokAdsClient:
     """TikTok Business API (v1.3): insights read, PAUSED adgroup staging, and pause circuit breaker."""
 
+    transport_kind = "official_marketing_api"
+
     execution_mode = "live_api"
 
     BASE_URL = "https://business-api.tiktok.com/open_api/v1.3"
@@ -362,7 +369,7 @@ class TikTokAdsClient:
         return {
             "remote_id": str(item.get("adgroup_id") or remote_id),
             "status": norm_status,
-            "daily_budget_minor": int(round(float(item.get("budget") or 0.0) * 100)),
+            "daily_budget_minor": decimal_to_minor(item.get("budget") or 0),
             "destination_url": str(item.get("landing_page_url") or ""),
             "excluded_customers_sha256": str(item.get("excluded_customers_sha256") or ""),
         }
@@ -378,7 +385,7 @@ class TikTokAdsClient:
                 return {
                     "remote_id": str(item.get("adgroup_id") or ""),
                     "status": norm_status,
-                    "daily_budget_minor": int(round(float(item.get("budget") or 0.0) * 100)),
+                    "daily_budget_minor": decimal_to_minor(item.get("budget") or 0),
                     "destination_url": str(item.get("landing_page_url") or ""),
                     "excluded_customers_sha256": str(item.get("excluded_customers_sha256") or ""),
                 }
@@ -464,7 +471,7 @@ def normalize_meta_insights(rows: Sequence[Mapping[str, Any]], *, currency: str 
         claimed_rev = 0
         for av in row.get("action_values") or []:
             if str(av.get("action_type") or "") in ("purchase", "omni_purchase", "offsite_conversion.fb_pixel_purchase"):
-                claimed_rev += int(round(float(av.get("value") or 0.0) * 100))
+                claimed_rev += decimal_to_minor(av.get("value") or 0)
         out.append(
             {
                 "channel": "meta",
@@ -472,7 +479,7 @@ def normalize_meta_insights(rows: Sequence[Mapping[str, Any]], *, currency: str 
                 "campaign_name": str(row.get("campaign_name") or ""),
                 "arm_id": str(row.get("ad_name") or "unattributed"),
                 "optimization_goal": str(row.get("optimization_goal") or "PURCHASE").upper(),
-                "spend_minor": int(round(float(row.get("spend") or 0.0) * 100)),
+                "spend_minor": decimal_to_minor(row.get("spend") or 0),
                 "impressions": int(float(row.get("impressions") or 0)),
                 "clicks": int(float(row.get("clicks") or 0)),
                 "click_conversions": click_conv,
@@ -498,12 +505,12 @@ def normalize_google_search_terms(results: Sequence[Mapping[str, Any]], *, curre
                 "arm_id": str(camp.get("name") or "google_search"),
                 "search_term": str(stv.get("searchTerm") or ""),
                 "optimization_goal": "PURCHASE",
-                "spend_minor": int(round(float(met.get("costMicros") or 0) / 10000.0)),
+                "spend_minor": micros_to_minor(met.get("costMicros")),
                 "impressions": int(float(met.get("impressions") or 0)),
                 "clicks": int(float(met.get("clicks") or 0)),
                 "click_conversions": int(round(float(met.get("conversions") or 0))),
                 "view_conversions": 0,
-                "claimed_revenue_minor": int(round(float(met.get("conversionsValue") or 0.0) * 100)),
+                "claimed_revenue_minor": decimal_to_minor(met.get("conversionsValue") or 0),
             }
         )
     return out

@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 from urllib.parse import parse_qs, urlparse
 
+from ..money_parse import decimal_to_minor
 from ..pace.order_accounting import deduplicate_orders
 from ..schemas import SCHEMA_STOREFRONT_ORDER, SUPPORTED_STOREFRONTS, require_currency, require_minor_int
 
@@ -62,7 +63,7 @@ def normalize_storefront_orders(
         if "gross_paid_minor" in raw:
             gross_minor = require_minor_int(int(raw["gross_paid_minor"]), "gross_paid_minor")
         else:
-            gross_minor = int(round(float(raw.get("total_price") or 0.0) * 100))
+            gross_minor = require_minor_int(decimal_to_minor(raw.get("total_price")), "gross_paid_minor")
 
         merchant_id = str(raw.get("merchant_id") or "")
         settlement_key = "%s\x1f%s" % (merchant_id, order_id) if merchant_id else order_id

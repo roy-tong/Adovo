@@ -6,6 +6,7 @@ import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 from urllib.parse import parse_qs, urlparse
 
+from ..money_parse import decimal_to_minor
 from ..schemas import SCHEMA_MESSAGE_MATCH, make_id, utc_now_iso
 from ..store import PaceStore
 from ..verdicts import aggregate_from_items
@@ -68,7 +69,7 @@ def _parse_storefront_product_facts(html: str) -> Dict[str, Any]:
                     facts["in_stock"] = False
                 if off.get("price") is not None and facts["price_minor"] is None:
                     try:
-                        facts["price_minor"] = int(round(float(str(off["price"]).replace(",", "")) * 100))
+                        facts["price_minor"] = decimal_to_minor(str(off["price"]))
                     except ValueError:
                         pass
                 if off.get("priceCurrency") and facts["currency"] is None:
