@@ -22,6 +22,45 @@ class AdChannelTransportError(RuntimeError):
     """Raised when an external ad platform API times out or returns a transient 5xx."""
 
 
+FORBIDDEN_CIRCUIT_TRANSPORT_KINDS = frozenset({"browser_bridge", "webbridge", "webmonitor", "cdp", "playwright", "dom_automation"})
+
+
+def require_official_api_circuit_transport(adapter: Any) -> str:
+    """Financial circuit-breaker pauses must use official Marketing API or loopback test adapters."""
+    kind = str(getattr(adapter, "transport_kind", "official_marketing_api") or "").strip().lower()
+    if kind in FORBIDDEN_CIRCUIT_TRANSPORT_KINDS or getattr(adapter, "uses_browser_bridge", False):
+        raise PermissionError(
+            "circuit-breaker pause requires official Marketing API transport; browser bridge/DOM automation is forbidden for financial stop-loss"
+        )
+    if adapter is None or not callable(getattr(adapter, "pause_adset", None)):
+        raise PermissionError("circuit-breaker adapter must expose pause_adset API")
+    return kind
+
+
+def _reserve_claim_row(store: PaceStore, claim_row: tuple) -> Any:
+    """Atomically reserve claim_key under BEGIN IMMEDIATE; return existing row if already reserved."""
+    claim_key = claim_row[0]
+    with store.immediate_transaction() as conn:
+        existing = conn.execute("SELECT * FROM mutation_claims WHERE claim_key = ?", (claim_key,)).fetchone()
+        if existing is not None:
+            return existing
+        conn.execute(
+            """
+            INSERT INTO mutation_claims(
+                claim_key, mutation_id, plan_id, plan_sha256, arm_id, channel,
+                state, remote_id, daily_budget_minor, currency, payload_json, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            claim_row,
+        )
+    conn = store._connect()
+    try:
+        return conn.execute("SELECT * FROM mutation_claims WHERE claim_key = ?", (claim_key,)).fetchone()
+    finally:
+        conn.close()
+
+
+
 def _compute_claim_key(workspace_root: str, channel: str, plan_sha256: str, arm_id: str) -> str:
     return canonical_sha256(
         {"workspace": workspace_root, "channel": channel, "plan_sha256": plan_sha256, "arm_id": arm_id}
@@ -75,7 +114,7 @@ def stage_experiment_paused(
             amount_minor=int(arm["daily_budget_minor"]),
             plan_sha256=plan["plan_sha256"],
             idempotency_key=claim_key,
-            consume_use=True,
+            consume_use=False,
         )
 
         mutation_id = make_id("mut")
@@ -105,30 +144,26 @@ def stage_experiment_paused(
             "created_at": now,
             "updated_at": now,
         }
-        with store._connect() as conn:
-            conn.execute(
-                """
-                INSERT INTO mutation_claims(
-                    claim_key, mutation_id, plan_id, plan_sha256, arm_id, channel,
-                    state, remote_id, daily_budget_minor, currency, payload_json, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    claim_key,
-                    mutation_id,
-                    plan_id,
-                    plan["plan_sha256"],
-                    arm["arm_id"],
-                    plan["channel"],
-                    "in_flight",
-                    None,
-                    arm["daily_budget_minor"],
-                    plan["currency"],
-                    json.dumps(in_flight_doc, sort_keys=True),
-                    now,
-                    now,
-                ),
-            )
+        reserved_row = _reserve_claim_row(store, (
+            claim_key, mutation_id, plan_id, plan["plan_sha256"], arm["arm_id"], plan["channel"],
+            "in_flight", None, int(arm["daily_budget_minor"]), plan["currency"],
+            json.dumps(in_flight_doc, sort_keys=True), now, now,
+        ))
+        if str(reserved_row["mutation_id"]) != mutation_id:
+            receipts.append(json.loads(str(reserved_row["payload_json"])))
+            continue
+
+        authorize_mutation_mandate(
+            store,
+            adapter=adapter,
+            mandate_id=mandate["mandate_id"],
+            action="stage_paused",
+            channel=plan["channel"],
+            amount_minor=int(arm["daily_budget_minor"]),
+            plan_sha256=plan["plan_sha256"],
+            idempotency_key=claim_key,
+            consume_use=True,
+        )
 
         try:
             created = adapter.create_paused_adset(claim_key=claim_key, spec=desired_spec)
@@ -182,7 +217,7 @@ def _persist_claim_update(
     remote_id: Optional[str],
     doc: Dict[str, Any],
 ) -> None:
-    with store._connect() as conn:
+    with store.immediate_transaction() as conn:
         conn.execute(
             """
             UPDATE mutation_claims
@@ -347,11 +382,15 @@ def run_circuit_breaker_tick(
 ) -> Dict[str, Any]:
     """Pause live ad sets immediately on SKU stockout, HTTP failure, CAPI outage, or stop-loss breach."""
     mandate = load_mandate_for_planning(store, mandate_id)
+    transport_kind = require_official_api_circuit_transport(adapter)
     arm_stop_cap = int(mandate["budget_guards"]["arm_stop_loss_minor"])
     paused_actions: List[Dict[str, Any]] = []
 
-    with store._connect() as conn:
+    conn = store._connect()
+    try:
         rows = conn.execute("SELECT * FROM mutation_claims WHERE remote_id IS NOT NULL").fetchall()
+    finally:
+        conn.close()
 
     for row in rows:
         doc = json.loads(str(row["payload_json"]))
@@ -398,7 +437,7 @@ def run_circuit_breaker_tick(
 
     if paused_actions:
         store.update_state(lifecycle="guard_paused")
-    return {"checked": len(rows), "paused_count": len(paused_actions), "resolutions": paused_actions}
+    return {"checked": len(rows), "paused_count": len(paused_actions), "resolutions": paused_actions, "pause_transport": transport_kind}
 
 
 def stage_preflight_ir(

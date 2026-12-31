@@ -13,6 +13,7 @@ import sys
 from typing import Any, Dict, List, Optional
 
 from . import __version__
+from . import mcp_plane as _mcp_plane
 from .adapters.ads_channels import export_offline_execution_pack
 from .adapters.live_connectors import build_channel_adapter
 from .adapters.live_probe import probe_storefront_url
@@ -169,6 +170,7 @@ ALL_MCP_TOOLS: List[Dict[str, Any]] = [
                 "workspace": {"type": "string"},
                 "reasoning_path": {"type": "string"},
                 "study_id": {"type": "string", "default": "askovo-study"},
+                "structured_only": {"type": "boolean"},
             },
         },
     },
@@ -292,16 +294,20 @@ def active_profile(profile: Optional[str] = None) -> str:
     return (profile or os.environ.get("ADOVO_MCP_PROFILE") or DEFAULT_MCP_PROFILE).strip().lower()
 
 
-def visible_tools(profile: Optional[str] = None) -> List[Dict[str, Any]]:
+def visible_tools(profile: Optional[str] = None, plane: Optional[str] = None) -> List[Dict[str, Any]]:
     prof = active_profile(profile)
     if prof == "full":
-        return list(ALL_MCP_TOOLS)
-    allowed = set(TASK_TOOL_NAMES)
-    return [t for t in ALL_MCP_TOOLS if t["name"] in allowed]
+        base = list(ALL_MCP_TOOLS)
+    else:
+        allowed = set(TASK_TOOL_NAMES)
+        base = [t for t in ALL_MCP_TOOLS if t["name"] in allowed]
+    return _mcp_plane.plane_tools(base, _mcp_plane.active_plane(plane))
 
 
-def dispatch_tool_call(name: str, arguments: Dict[str, Any], *, profile: Optional[str] = None) -> Dict[str, Any]:
-    tools = visible_tools(profile)
+def _dispatch_tool_call_inner(
+    name: str, arguments: Dict[str, Any], *, profile: Optional[str] = None, plane: Optional[str] = None
+) -> Dict[str, Any]:
+    tools = visible_tools(profile, plane=plane)
     allowed_names = {t["name"] for t in tools}
     if name not in allowed_names:
         raise McpInvalidParams(
@@ -501,6 +507,15 @@ def dispatch_tool_call(name: str, arguments: Dict[str, Any], *, profile: Optiona
             return export_offline_execution_pack(store, plan_id=str(pid))
         return sync_upstream_invalidation(store, arguments["projection_id"], arguments["reasoning_path"])
     raise McpInvalidParams("unknown tool %r" % name, field="params.name")
+
+
+def dispatch_tool_call(
+    name: str, arguments: Dict[str, Any], *, profile: Optional[str] = None, plane: Optional[str] = None
+) -> Dict[str, Any]:
+    pl = _mcp_plane.active_plane(plane)
+    _mcp_plane.guard_tool_arguments(name, arguments, pl, all_ops=ALL_OPS)
+    result = _dispatch_tool_call_inner(name, arguments, profile=profile, plane=pl)
+    return _mcp_plane.project_tool_result(name, result, pl, arguments=arguments)
 
 
 def _execute_extended_op(store: PaceStore, op: str, arguments: Dict[str, Any], request: Dict[str, Any]) -> Dict[str, Any]:

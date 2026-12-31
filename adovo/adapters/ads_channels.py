@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from ..file_lock import atomic_write_json
+from ..money_parse import decimal_to_minor
 from ..pace.channel_catalog import get_playbook, normalize_channel
 from ..pace.mutation_gateway import AdChannelTransportError
 from ..schemas import LIVE_API_CHANNELS, SCHEMA_OFFLINE_PACK, make_id, require_currency, utc_now_iso
@@ -22,12 +23,12 @@ def parse_ad_channel_csv(csv_text: str, *, channel: str, currency: str = "USD") 
     reader = csv.DictReader(io.StringIO(cleaned))
     rows: List[Dict[str, Any]] = []
     for raw in reader:
-        spend_float = float(raw.get("spend") or raw.get("Cost") or raw.get("Amount spent (USD)") or 0.0)
-        rev_float = float(
+        spend_minor = decimal_to_minor(raw.get("spend") or raw.get("Cost") or raw.get("Amount spent (USD)") or 0)
+        rev_minor = decimal_to_minor(
             raw.get("claimed_revenue")
             or raw.get("Conv. value")
             or raw.get("Purchases conversion value")
-            or 0.0
+            or 0
         )
         rows.append(
             {
@@ -38,12 +39,12 @@ def parse_ad_channel_csv(csv_text: str, *, channel: str, currency: str = "USD") 
                 "pain_node_id": str(raw.get("pain_node_id") or ""),
                 "search_term": str(raw.get("search_term") or raw.get("Search term") or ""),
                 "optimization_goal": str(raw.get("optimization_goal") or "PURCHASE"),
-                "spend_minor": int(round(spend_float * 100)),
+                "spend_minor": spend_minor,
                 "impressions": int(float(raw.get("impressions") or raw.get("Impr.") or 0)),
                 "clicks": int(float(raw.get("clicks") or raw.get("Clicks") or 0)),
                 "click_conversions": int(float(raw.get("click_conversions") or raw.get("7d_click_purchases") or raw.get("Conversions") or 0)),
                 "view_conversions": int(float(raw.get("view_conversions") or raw.get("1d_view_purchases") or 0)),
-                "claimed_revenue_minor": int(round(rev_float * 100)),
+                "claimed_revenue_minor": rev_minor,
             }
         )
     return rows
@@ -53,6 +54,7 @@ class LoopbackAdPlatformAdapter:
     """Deterministic local ad-platform adapter with optional on-disk state for cross-process CLI workflows."""
 
     execution_mode = "simulation"
+    transport_kind = "loopback_test"
 
     def __init__(
         self,

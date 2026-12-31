@@ -1,0 +1,7 @@
+include VERSION
+recursive-include kernel-rs *.rs *.toml *.lock
+prune kernel-rs/target
+recursive-include skills/adovo *.md
+recursive-include adovo/assets *.html
+recursive-include adovo/assets/static *
+global-exclude __pycache__ *.py[cod]

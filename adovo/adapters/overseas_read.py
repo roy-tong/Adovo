@@ -39,7 +39,7 @@ class InstagramReadConnector:
             claimed = 0
             for value in row.get("action_values") or []:
                 if str(value.get("action_type")) in ("purchase", "omni_purchase"):
-                    claimed += int(float(value.get("value") or 0) * 100)
+                    claimed += decimal_to_minor(value.get("value") or 0)
             out.append({
                 "channel": "instagram" if platform.lower() == "instagram" else "meta",
                 "placement": platform or "unknown", "campaign_name": str(row.get("campaign_name") or ""),
@@ -87,7 +87,7 @@ class YouTubeReadConnector:
                 "spend_minor": int(round(float(metrics.get("costMicros") or metrics.get("cost_micros") or 0) / 10000.0)),
                 "impressions": int(metrics.get("impressions") or 0), "clicks": int(metrics.get("clicks") or 0),
                 "click_conversions": int(float(metrics.get("conversions") or 0)), "view_conversions": int(metrics.get("viewThroughConversions") or 0),
-                "claimed_revenue_minor": int(round(float(metrics.get("conversionsValue") or 0) * 100)), "video_views": int(metrics.get("videoViews") or 0),
+                "claimed_revenue_minor": decimal_to_minor(metrics.get("conversionsValue") or 0), "video_views": int(metrics.get("videoViews") or 0),
                 "currency": currency.upper(),
             })
         return out

@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Mapping, Sequence, Tuple
 
 from .storefront_reconcile import normalize_storefront_orders
 from ..pace.channel_catalog import get_playbook, normalize_channel
+from ..money_parse import decimal_to_minor
 from ..schemas import require_currency
 
 AD_COLUMN_ALIASES: Dict[str, Tuple[str, ...]] = {
@@ -92,7 +93,7 @@ def _parse_money_to_minor(raw: str) -> int:
     cleaned = raw.replace(",", "").replace("$", "").replace("€", "").replace("£", "").replace("¥", "").strip()
     if not cleaned:
         return 0
-    return int(round(float(cleaned) * 100))
+    return decimal_to_minor(cleaned)
 
 
 def _read_tabular_text(raw_text: str) -> List[Dict[str, Any]]:

@@ -6,7 +6,7 @@ from typing import Any, Dict, Mapping, Optional
 from ..schemas import canonical_sha256, make_id, utc_now_iso
 from ..store import PaceStore
 from .channel_capability import get_channel_capability
-from .mutation_gateway import recover_indeterminate_mutation, stage_experiment_paused
+from .mutation_gateway import recover_indeterminate_mutation, require_official_api_circuit_transport, stage_experiment_paused
 
 
 def evaluate_write_candidate(

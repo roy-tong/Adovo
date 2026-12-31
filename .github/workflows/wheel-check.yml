@@ -1,0 +1,29 @@
+name: wheel-check
+
+# Verifies all platform wheels and sdist self-sufficiency on packaging PRs without
+# publishing GitHub Releases. Release publishing reuses _platform-wheels.yml.
+
+on:
+  pull_request:
+    paths:
+      - "setup.py"
+      - "pyproject.toml"
+      - "MANIFEST.in"
+      - "VERSION"
+      - "kernel-rs/**"
+      - "scripts/verify_wheel_artifact.py"
+      - "scripts/pack_kernel_archive.py"
+      - "scripts/build_linux_wheel_in_container.sh"
+      - ".github/workflows/_platform-wheels.yml"
+      - ".github/workflows/wheel-check.yml"
+      - ".github/workflows/release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wheels:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/_platform-wheels.yml

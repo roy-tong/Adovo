@@ -1,7 +1,6 @@
 """Shared read-only HTTP transport, credential and report normalization helpers."""
 from __future__ import annotations
 
-from decimal import Decimal
 import json
 import urllib.parse
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
@@ -29,9 +28,7 @@ def _is_allowed_read_post(path: str) -> bool:
     return clean in ALLOWED_WECHAT_DATACUBE_PATHS
 
 
-def decimal_to_minor(value: Any) -> int:
-    raw = str(value or "0").replace(",", "").replace("¥", "").replace("$", "").strip()
-    return int((Decimal(raw or "0") * Decimal(100)).quantize(Decimal("1")))
+from ..money_parse import decimal_to_minor, micros_to_minor  # noqa: F401
 
 
 def require_value(value: Optional[str], env_name: str, label: str) -> str:

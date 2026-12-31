@@ -10,6 +10,8 @@ import urllib.request
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urljoin, urlparse
 
+from ..money_parse import decimal_to_minor
+
 from ..pace.message_match import _parse_storefront_product_facts
 from ..schemas import SCHEMA_LIVE_PROBE, make_id, utc_now_iso
 from ..verdicts import aggregate_from_items
@@ -93,7 +95,7 @@ def _try_fetch_shopify_variants(
                 continue
             price_str = str(var.get("price") or "0").replace(",", "")
             try:
-                price_minor = int(round(float(price_str) * 100))
+                price_minor = decimal_to_minor(price_str)
             except ValueError:
                 price_minor = None
             inv_qty = var.get("inventory_quantity")
@@ -132,7 +134,7 @@ def _extract_embedded_variants(html: str, platform: str) -> List[Dict[str, Any]]
                         {
                             "sku": str(item.get("sku") or item.get("variation_id") or ""),
                             "title": str(item.get("variation_description") or ""),
-                            "price_minor": int(round(float(price) * 100)) if price is not None else None,
+                            "price_minor": decimal_to_minor(price) if price is not None else None,
                             "available": bool(item.get("is_in_stock", True)),
                             "inventory_quantity": item.get("max_qty"),
                         }

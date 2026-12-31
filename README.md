@@ -58,3 +58,10 @@ See the [operator guide with platform sources](skills/adovo/references/multichan
 ```bash
 python3 -m unittest discover -s tests -v
 ```
+
+## Runtime security & reproducible packaging (2026-12-31)
+
+- **MCP read/write plane separation**: keep default `ADOVO_MCP_PLANE` unset (`all`, task=10 / full=12 tools), or run two separate MCP processes: `ADOVO_MCP_PLANE=ingest` for agents that ingest upstream/external-derived content (read-only tools, data-only enum/count/hash outputs, no staging or rebalance application) and `ADOVO_MCP_PLANE=mutation` in the credentialed executor process (only `adovo_status`, `adovo_stage_paused`, plus `adovo_guard_tick` in `full` profile; no upstream text readers, free text hashed out of outputs). Mandate signing still requires the external independent approval authority (`approval-authority`).
+- **Ledger vs cache storage**: `pace.sqlite3` holds `mutation_claims`, ledger/decision index rows and the append-only `ledger_events` SQLite table (UPDATE/DELETE blocked by triggers, WAL, `BEGIN IMMEDIATE` claim reservations), mirrored with `events.jsonl`. `pace_cache.sqlite3` holds `order_snapshots` and relationship-memory (`memory`) index rows and can be deleted and rebuilt without losing claims or chain history.
+- **Money stop-loss transport & currency math**: financial circuit-breaker pauses refuse browser-bridge/DOM adapters and use official Marketing API clients; major currency and `costMicros` strings convert to integer minor units via exact Decimal `ROUND_HALF_UP` (`adovo/money_parse.py`).
+- **Platform wheels**: `_platform-wheels.yml` (shared by GitHub Release preview and PR-only `wheel-check.yml`) builds `manylinux_2_28` x86_64 & aarch64 and `musllinux_1_2` x86_64 & aarch64 wheels in official pypa containers from unpacked sdist (eliminating bare `linux_x86_64` tags and missing ARM64 wheels) plus macOS x86_64/arm64 and `win_amd64`, verifying wheel tag, ELF/Mach-O/PE binary arch and binary execution. `setup.py` + `MANIFEST.in` remain intentional PEP 517 build hooks so sdist carries `kernel-rs` sources (with `kernel-rs/target` pruned).
