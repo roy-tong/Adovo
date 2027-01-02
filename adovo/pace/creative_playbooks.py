@@ -129,6 +129,7 @@ def suggest_platform_rewrites(platform: str, *, topic: str, goal_label: str = ""
         "headline_variants": variants,
         "recommended_visual_patterns": img_patterns,
         "opening_rule": pb["good_copy_patterns"]["opening_200_char_rule"],
+        "attribution_and_cleanliness_rule": pb["good_copy_patterns"].get("attribution_and_cleanliness_rule", ""),
         "visual_spec": pb["visual_spec"],
-        "anti_patterns_to_avoid": pb["anti_patterns"][:3],
+        "anti_patterns_to_avoid": pb["anti_patterns"][:5],
     }

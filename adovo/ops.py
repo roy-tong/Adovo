@@ -7,6 +7,32 @@ from typing import Any, Dict, Mapping
 from .adapters.ads_channels import LoopbackAdPlatformAdapter
 from .adapters.read_base import record_connector_smoke
 from .pace.agent_inbox import build_agent_inbox
+from .pace.brand_creation import build_blind_review_packet, build_three_draft_brief, submit_blind_draft_review, submit_three_drafts
+from .pace.brand_positioning import confirm_brand_positioning, get_brand_positioning, propose_brand_positioning
+from .pace.brand_relationships import (
+    import_reader_feedback_rows,
+    list_relationship_candidates,
+    record_reader_event,
+    summarize_relationships,
+)
+from .pace.brand_validation import (
+    evaluate_selection_against_outcomes,
+    import_publish_console_reviews,
+    link_draft_to_work,
+    verify_blind_recommendation_invariance,
+)
+from .pace.brand_retrospective import (
+    build_weekly_review,
+    recommend_next_week,
+    record_post_snapshot,
+    review_content_portfolio,
+)
+from .pace.brand_viewpoints import (
+    add_viewpoint_evidence,
+    check_viewpoint_continuity,
+    list_core_viewpoints,
+    upsert_core_viewpoint,
+)
 from .pace.attribution_profiles import build_qualified_lead_funnel, create_attribution_profile
 from .pace.channel_capability import all_capability_profiles
 from .pace.channel_strategy import build_scenario_comparison
@@ -45,7 +71,17 @@ RECONCILE_OPS = ("outcomes", "strategy_learning", "strategy_channel_factors", "c
 EXPORT_OPS = ("native_pack", "execution_receipt", "rights_register", "rights_evaluate", "rights_fees", "connector_smoke", "profit_signals", "agent_inbox", "l3_protocol", "l3_evidence", "l3_eval", "l3_export")
 CONTINUATION_OPS = ("review", "observe", "close", "delegation_resume", "delegation_observe", "delegation_close", "action_state", "order_window")
 MISC_OPS = ("strategy_version", "strategy_retire", "source_review_live", "attribution_profile", "canary", "l3_token", "feedback_retract", "custody_drill")
-ALL_OPS = tuple(dict.fromkeys(PLAN_OPS + RECONCILE_OPS + EXPORT_OPS + CONTINUATION_OPS + MISC_OPS))
+BRAND_OPS = (
+    "brand_positioning_propose", "brand_positioning_confirm", "brand_positioning_get",
+    "brand_viewpoint_upsert", "brand_viewpoint_evidence_add", "brand_viewpoint_continuity", "brand_viewpoint_list",
+    "brand_three_draft_brief", "brand_three_draft_submit",
+    "brand_snapshot_record", "brand_portfolio_review", "brand_next_week_decision", "brand_weekly_review_build",
+    "brand_reader_event", "brand_reader_candidates", "brand_relationship_summary",
+    "brand_blind_review_packet", "brand_blind_review_submit", "brand_draft_work_link",
+    "brand_selection_outcome_check", "brand_blind_invariance_check",
+    "brand_reader_import", "brand_console_import",
+)
+ALL_OPS = tuple(dict.fromkeys(PLAN_OPS + RECONCILE_OPS + EXPORT_OPS + CONTINUATION_OPS + MISC_OPS + BRAND_OPS))
 
 
 def _stored_rights(store: PaceStore) -> list[Dict[str, Any]]:
@@ -153,4 +189,53 @@ def execute_operation(store: PaceStore, op: str, payload: Mapping[str, Any]) -> 
         return retract_diagnostic_feedback(store, **args)
     if op == "custody_drill":
         return run_limited_custody_drill(store, **args)
+    if op == "brand_positioning_propose":
+        return propose_brand_positioning(store, **args)
+    if op == "brand_positioning_confirm":
+        return confirm_brand_positioning(store, **args)
+    if op == "brand_positioning_get":
+        doc = get_brand_positioning(store, **args)
+        return {"positioning": doc, "verdict": "PASS" if doc else "UNPROVEN"}
+    if op == "brand_viewpoint_upsert":
+        return upsert_core_viewpoint(store, **args)
+    if op == "brand_viewpoint_evidence_add":
+        return add_viewpoint_evidence(store, **args)
+    if op == "brand_viewpoint_continuity":
+        return check_viewpoint_continuity(store, **args)
+    if op == "brand_viewpoint_list":
+        items = list_core_viewpoints(store, **args)
+        return {"account_id": args.get("account_id", "default"), "viewpoints": items, "count": len(items), "verdict": "PASS"}
+    if op == "brand_three_draft_brief":
+        return build_three_draft_brief(store, **args)
+    if op == "brand_three_draft_submit":
+        return submit_three_drafts(store, **args)
+    if op == "brand_snapshot_record":
+        return record_post_snapshot(store, **args)
+    if op == "brand_portfolio_review":
+        return review_content_portfolio(store, **args)
+    if op == "brand_next_week_decision":
+        return recommend_next_week(store, **args)
+    if op == "brand_weekly_review_build":
+        return build_weekly_review(store, **args)
+    if op == "brand_reader_event":
+        return record_reader_event(store, **args)
+    if op == "brand_reader_candidates":
+        items = list_relationship_candidates(store, **args)
+        return {"account_id": args.get("account_id", "default"), "candidates": items, "count": len(items), "verdict": "PASS"}
+    if op == "brand_relationship_summary":
+        return summarize_relationships(store, **args)
+    if op == "brand_blind_review_packet":
+        return build_blind_review_packet(store, **args)
+    if op == "brand_blind_review_submit":
+        return submit_blind_draft_review(store, **args)
+    if op == "brand_draft_work_link":
+        return link_draft_to_work(store, **args)
+    if op == "brand_selection_outcome_check":
+        return evaluate_selection_against_outcomes(store, **args)
+    if op == "brand_blind_invariance_check":
+        return verify_blind_recommendation_invariance(store, **args)
+    if op == "brand_reader_import":
+        return import_reader_feedback_rows(store, **args)
+    if op == "brand_console_import":
+        return import_publish_console_reviews(store, **args)
     raise ValueError("unknown Adovo extended op %r (allowed: %s)" % (op, ", ".join(ALL_OPS)))

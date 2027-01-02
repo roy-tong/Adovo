@@ -109,7 +109,7 @@ class R1FoundationsTest(unittest.TestCase):
         self.assertEqual("BLOCKED_MISSING_PREREQUISITES", blocked["status"])
         register_creative_rights(
             self.store, content_id="arm_a", channel="xiaohongshu", right_type="account_authorization",
-            owner="brand", starts_on="2026-01-01", expires_on="2027-01-01", evidence_sha256="a" * 64, fee_minor=100,
+            owner="brand", starts_on="2026-01-01", expires_on="2030-01-01", evidence_sha256="a" * 64, fee_minor=100,
         )
         pack = build_native_execution_pack(self.store, plan_id=plan["plan_id"], account_settings={"account_id": "a1"}, required_right_types=["account_authorization"])
         self.assertEqual("READY_FOR_OPERATOR_EXECUTION", pack["status"])

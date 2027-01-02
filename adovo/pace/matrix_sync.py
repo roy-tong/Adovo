@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from ..schemas import (
+    SCHEMA_DIAGNOSTIC_FEEDBACK,
     SCHEMA_LANDER_BRIEF,
     SCHEMA_MARGIN_GUARD,
     SCHEMA_ORGANIC_SEED,
@@ -78,48 +79,151 @@ def export_folovo_lander_briefs(
     return doc
 
 
+def _is_feedback_doc(doc: Mapping[str, Any]) -> bool:
+    return isinstance(doc.get("signals"), list) and (doc.get("schema") == SCHEMA_DIAGNOSTIC_FEEDBACK or bool(doc.get("feedback_id")))
+
+
+def _feedback_active(doc: Mapping[str, Any]) -> bool:
+    if str(doc.get("status") or "ACTIVE").upper() != "ACTIVE":
+        return False
+    return not any(doc.get(k) for k in ("withdrawn", "withdrawn_at", "retracted", "retracted_at", "superseded", "superseded_by_change_id", "superseded_at"))
+
+
+def _iter_export_docs(store: PaceStore, prefix: str = "") -> List[Mapping[str, Any]]:
+    out: List[Mapping[str, Any]] = []
+    for row in store.list_artifacts("exports"):
+        aid = str(row.get("artifact_id") or "")
+        if not aid.startswith(prefix):
+            continue
+        try:
+            doc = store.load_artifact("exports", aid)
+        except FileNotFoundError:
+            continue
+        if isinstance(doc, Mapping):
+            out.append(dict(doc, _artifact_id=aid))
+    return out
+
+
 def sync_growovo_organic_loop(
     store: PaceStore,
     *,
-    inbound_organic_seeds: Sequence[Mapping[str, Any]],
+    inbound_organic_seeds: Sequence[Mapping[str, Any]] = (),
     feedback_id: Optional[str] = None,
+    ledger_id: Optional[str] = None,
+    projection_id: Optional[str] = None,
+    queued_drafts: Optional[Sequence[Mapping[str, Any]]] = None,
 ) -> Dict[str, Any]:
-    """Bidirectional Adovo <-> Growovo handoff: ingest high-reply organic pain seeds & export paid-winning hooks."""
+    """Bidirectional handoff separating verified paid winners, organic seeds, drafts, and published receipts."""
     accepted_seeds: List[Dict[str, Any]] = []
     for seed in inbound_organic_seeds:
         replies = int(seed.get("qualified_replies") or 0)
         if replies <= 0:
             continue
-        accepted_seeds.append(
-            {
-                "source_channel": str(seed.get("channel") or "reddit"),
-                "pain_summary": str(seed.get("pain_summary") or ""),
-                "verbatim_quote": str(seed.get("verbatim_quote") or ""),
-                "qualified_replies": replies,
-                "ready_for_paid_test": replies >= 3,
-            }
-        )
+        accepted_seeds.append({
+            "source_channel": str(seed.get("channel") or "reddit"), "pain_summary": str(seed.get("pain_summary") or ""),
+            "verbatim_quote": str(seed.get("verbatim_quote") or ""), "qualified_replies": replies, "ready_for_paid_test": replies >= 3,
+        })
 
-    outbound_paid_winners: List[Dict[str, Any]] = []
+    feedback: Optional[Mapping[str, Any]] = None
+    resolved_feedback_id: Optional[str] = None
+    resolved_ledger_id: Optional[str] = ledger_id
     if feedback_id:
-        feedback = store.load_artifact("exports", feedback_id)
-        for sig in feedback.get("signals") or []:
-            if sig.get("classification") == "SCALE_WINNER":
-                outbound_paid_winners.append(
-                    {
-                        "pain_node_id": sig["pain_node_id"],
-                        "verified_poas": sig.get("verified_poas"),
-                        "growovo_syndication_targets": ["reddit_problem_replies", "x_founder_threads", "influencer_outreach", "seo_geo_pages"],
-                    }
-                )
+        try:
+            fb = store.load_artifact("exports", feedback_id)
+        except FileNotFoundError:
+            raise ValueError("feedback artifact not found: %s" % feedback_id)
+        if not isinstance(fb, Mapping) or not _is_feedback_doc(fb):
+            raise ValueError("artifact is not a diagnostic feedback document: %s" % feedback_id)
+        if ledger_id and fb.get("ledger_id") and fb.get("ledger_id") != ledger_id:
+            raise ValueError("feedback_id does not belong to ledger_id: %s != %s" % (feedback_id, ledger_id))
+        feedback, resolved_feedback_id = fb, feedback_id
+        resolved_ledger_id = resolved_ledger_id or fb.get("ledger_id")
+    elif ledger_id:
+        try:
+            store.load_artifact("ledgers", ledger_id)
+        except FileNotFoundError:
+            raise ValueError("ledger not found: %s" % ledger_id)
+        for cand in _iter_export_docs(store):
+            if cand.get("schema") == SCHEMA_DIAGNOSTIC_FEEDBACK and cand.get("ledger_id") == ledger_id and cand.get("status") == "ACTIVE":
+                feedback = cand
+                resolved_feedback_id = str(cand.get("feedback_id") or cand["_artifact_id"])
+                break
+    elif projection_id:
+        try:
+            projection = store.load_artifact("projections", projection_id)
+        except FileNotFoundError:
+            raise ValueError("projection not found: %s" % projection_id)
+        resolved_ledger_id = projection.get("ledger_id") or projection.get("source_ledger_id")
+        for cand in _iter_export_docs(store):
+            if cand.get("projection_id") == projection_id and _is_feedback_doc(cand):
+                feedback = cand
+                resolved_feedback_id = str(cand.get("feedback_id") or cand["_artifact_id"])
+                break
+        if feedback is None:
+            ws = store.read_state()
+            if ws.get("latest_projection_id") == projection_id and ws.get("latest_feedback_id"):
+                try:
+                    cand = store.load_artifact("exports", str(ws["latest_feedback_id"]))
+                except FileNotFoundError:
+                    cand = None
+                if isinstance(cand, Mapping) and _is_feedback_doc(cand):
+                    feedback, resolved_feedback_id = cand, str(cand.get("feedback_id") or ws["latest_feedback_id"])
+        if feedback is not None:
+            resolved_ledger_id = resolved_ledger_id or feedback.get("ledger_id")
 
+    inactive_note = ""
+    outbound_paid_winners: List[Dict[str, Any]] = []
+    if feedback is not None:
+        if not _feedback_active(feedback):
+            inactive_note = " Resolved feedback is withdrawn, superseded, or non-ACTIVE; zero paid winners emitted."
+        else:
+            for sig in feedback.get("signals") or []:
+                if sig.get("classification") == "SCALE_WINNER" and sig.get("decision_status") in (None, "ACTIVE") and sig.get("scale_eligible") is not False:
+                    outbound_paid_winners.append({
+                        "pain_node_id": sig["pain_node_id"], "verified_poas": sig.get("verified_poas"),
+                        "growovo_syndication_targets": ["reddit_problem_replies", "x_founder_threads", "influencer_outreach", "seo_geo_pages"],
+                        "origin": "verified_paid_angle", "feedback_id": resolved_feedback_id, "ledger_id": resolved_ledger_id,
+                    })
+
+    merged_drafts: List[Mapping[str, Any]] = []
+    seen_ids = set()
+    for d in list(_iter_export_docs(store, "ogd_")) + list(queued_drafts or ()):
+        ident = d.get("draft_id") or d.get("action_id") or d.get("_artifact_id")
+        if ident is not None and ident in seen_ids:
+            continue
+        if ident is not None:
+            seen_ids.add(ident)
+        merged_drafts.append(d)
+
+    pending_drafts: List[Dict[str, Any]] = []
+    published_actions: List[Dict[str, Any]] = []
+    for d in merged_drafts:
+        clean = {k: v for k, v in d.items() if k != "_artifact_id"}
+        receipt = d.get("publish_receipt") or d.get("publish_receipt_id")
+        if receipt:
+            if d.get("publish_receipt_id"):
+                rid = d.get("publish_receipt_id")
+            elif isinstance(receipt, str):
+                rid = receipt
+            elif isinstance(receipt, Mapping):
+                rid = receipt.get("receipt_id") or receipt.get("id") or receipt.get("external_id")
+            else:
+                rid = str(receipt)
+            published_actions.append({**clean, "publish_verified": True, "receipt_id": rid})
+        else:
+            pending_drafts.append({**clean, "origin": "unpublished_draft", "status": "QUEUED_REQUIRES_READBACK", "publish_verified": False})
+
+    status = "EMPTY_QUEUE" if not (accepted_seeds or outbound_paid_winners or pending_drafts or published_actions) else "READY"
+    note = (
+        "Verified paid angles (outbound_paid_winners_for_growovo) are separate from unpublished organic drafts (pending_organic_drafts); "
+        "publish success requires a valid publish_receipt recorded in published_organic_actions." + inactive_note
+    )
     seed_id = make_id("org")
     doc = {
-        "schema": SCHEMA_ORGANIC_SEED,
-        "sync_id": seed_id,
-        "inbound_organic_seeds": accepted_seeds,
-        "outbound_paid_winners_for_growovo": outbound_paid_winners,
-        "created_at": utc_now_iso(),
+        "schema": SCHEMA_ORGANIC_SEED, "sync_id": seed_id, "inbound_organic_seeds": accepted_seeds,
+        "outbound_paid_winners_for_growovo": outbound_paid_winners, "feedback_id": resolved_feedback_id, "ledger_id": resolved_ledger_id,
+        "pending_organic_drafts": pending_drafts, "published_organic_actions": published_actions, "status": status,
+        "note": note, "created_at": utc_now_iso(),
     }
     store.save_artifact("exports", seed_id, doc)
     store.append_event("matrix.growovo_synced", {"sync_id": seed_id, "in": len(accepted_seeds), "out": len(outbound_paid_winners)})

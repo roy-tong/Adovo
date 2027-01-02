@@ -12,10 +12,11 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from . import __version__
-from .pace.creative_playbooks import get_creative_playbook
+from .pace.creative_playbooks import get_creative_playbook, suggest_platform_rewrites
 from .pace.matrix_sync import export_folovo_lander_briefs, sync_growovo_organic_loop
 from .pace.outreach_composer import OUTREACH_TEMPLATES, compose_audit_outreach
 from .pace.readiness_audit import run_readiness_audit
@@ -95,10 +96,19 @@ Organic social, audit-first cold outreach & inbound lead follow-up (consolidated
   outreach    Compose personalized audit-first cold outreach draft (strictly draft-only, DNC-safe)
   post        Stage an authorized organic social post draft (`--channel x|reddit|linkedin|github|hn|xiaohongshu|douyin`)
   reply       Stage a high-intent community reply draft with readback contract
-  queue       Inspect or sync organic outbound queue from winning paid angles
+  queue       Sync organic queue (paid winners separated from unpublished drafts and receipt-verified posts)
+  receipt     Attach external publish receipt to a staged organic draft (`--draft-id ... --receipt-ref ...`)
   quota       Inspect persistent per-account daily publish quotas (isolated from Resovo research quotas)
   crm         Record or inspect inbound replies, qualified leads & booked meetings
   watch       Inspect competitor pricing / changelog / SEO-GEO watch status
+
+Personal Brand Operations (route to `ops --op brand_*`, pass `--input file.json`):
+  positioning-propose / positioning-confirm / positioning-get
+  positioning-sign (local CLI only: Ed25519 sign active positioning with `--seed-file` outside workspace)
+  viewpoint-upsert / viewpoint-evidence / viewpoint-continuity / viewpoints
+  three-draft-brief / three-draft-select / blind-packet / blind-submit (selection needs independent blind review)
+  snapshot / portfolio / next-week / weekly-review / invariance-check / outcome-check / draft-work-link
+  reader-event / reader-candidates / reader-import / console-import
 """,
     "mandate": """usage: adovo mandate <draft|token|request|sign|attach|verify|approve|inbox> [options]
 
@@ -165,6 +175,28 @@ _GROUP_TO_FLAT: Dict[Tuple[str, str], List[str]] = {
     ("ledger", "report"): ["report"],
     ("ledger", "export-verovo"): ["export-family"],
     ("ledger", "export-proof"): ["export-proof"],
+    ("organic", "positioning-propose"): ["ops", "--op", "brand_positioning_propose"],
+    ("organic", "positioning-confirm"): ["ops", "--op", "brand_positioning_confirm"],
+    ("organic", "positioning-get"): ["ops", "--op", "brand_positioning_get"],
+    ("organic", "viewpoint-upsert"): ["ops", "--op", "brand_viewpoint_upsert"],
+    ("organic", "viewpoint-evidence"): ["ops", "--op", "brand_viewpoint_evidence_add"],
+    ("organic", "viewpoint-continuity"): ["ops", "--op", "brand_viewpoint_continuity"],
+    ("organic", "viewpoints"): ["ops", "--op", "brand_viewpoint_list"],
+    ("organic", "three-draft-brief"): ["ops", "--op", "brand_three_draft_brief"],
+    ("organic", "three-draft-select"): ["ops", "--op", "brand_three_draft_submit"],
+    ("organic", "snapshot"): ["ops", "--op", "brand_snapshot_record"],
+    ("organic", "portfolio"): ["ops", "--op", "brand_portfolio_review"],
+    ("organic", "next-week"): ["ops", "--op", "brand_next_week_decision"],
+    ("organic", "weekly-review"): ["ops", "--op", "brand_weekly_review_build"],
+    ("organic", "reader-event"): ["ops", "--op", "brand_reader_event"],
+    ("organic", "reader-candidates"): ["ops", "--op", "brand_reader_candidates"],
+    ("organic", "blind-packet"): ["ops", "--op", "brand_blind_review_packet"],
+    ("organic", "blind-submit"): ["ops", "--op", "brand_blind_review_submit"],
+    ("organic", "draft-work-link"): ["ops", "--op", "brand_draft_work_link"],
+    ("organic", "outcome-check"): ["ops", "--op", "brand_selection_outcome_check"],
+    ("organic", "invariance-check"): ["ops", "--op", "brand_blind_invariance_check"],
+    ("organic", "reader-import"): ["ops", "--op", "brand_reader_import"],
+    ("organic", "console-import"): ["ops", "--op", "brand_console_import"],
 }
 
 # Unifies Rust `ovo adovo` and legacy names directly on `adovo <alias>`
@@ -212,15 +244,36 @@ def _handle_direct_grouped(workspace: Optional[str], group: str, sub: str, rest:
         p.add_argument("--pain", default="core_buyer_pain")
         p.add_argument("--brand", default="Brand")
         opts = p.parse_args(rest)
-        pb = get_creative_playbook(opts.channel)
+        try:
+            pb = get_creative_playbook(opts.channel)
+            rw = suggest_platform_rewrites(opts.channel, topic=opts.pain, goal_label=opts.brand)
+        except ValueError as exc:
+            print(json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False))
+            return 2
+        hooks = [h for h in rw["headline_variants"] if str(h).strip()]
+        visuals = [p["name"] + "：" + p["structure"] for p in rw["recommended_visual_patterns"] if p.get("structure")]
+        banned = [b for b in rw["anti_patterns_to_avoid"] if str(b).strip()]
         out = {
             "draft_id": make_id("crd"),
-            "channel": opts.channel,
+            "channel": pb["platform"],
             "brand": opts.brand,
             "pain_focus": opts.pain,
-            "recommended_hooks": (pb.get("copy_craft") or {}).get("hook_formulas", [])[:3],
-            "visual_rules": (pb.get("image_video_craft") or {}).get("first_frame_rules", [])[:3],
-            "banned_patterns": pb.get("platform_redlines", [])[:5],
+            "recommended_hooks": hooks,
+            "visual_rules": visuals,
+            "banned_patterns": banned,
+            "headline_variants": hooks,
+            "recommended_visual_patterns": rw["recommended_visual_patterns"],
+            "anti_patterns_to_avoid": rw["anti_patterns_to_avoid"],
+            "opening_rule": rw["opening_rule"],
+            "source": {
+                "generator": "suggest_platform_rewrites",
+                "playbook_schema": pb["schema"],
+                "platform": pb["platform"],
+                "region": pb["region"],
+                "display_name": pb["display_name"],
+                "reviewed_at": pb["reviewed_at"],
+            },
+            "placeholder_notice": "标题公式中的工时、金额、百分比或履历均为待替换示例，发布前必须用真实可核数据替换并核对原始证据。",
             "delivery_mode": "draft_only",
             "created_at": utc_now_iso(),
         }
@@ -273,35 +326,116 @@ def _handle_direct_grouped(workspace: Optional[str], group: str, sub: str, rest:
         p.add_argument("--account", default="@authorized_account")
         p.add_argument("--text", required=True)
         p.add_argument("--target-url", default="")
+        p.add_argument("--viewpoint-id", default="")
         opts = p.parse_args(rest)
+        draft_id = make_id("ogd")
         out = {
-            "action_id": make_id("org"),
+            "draft_id": draft_id,
+            "action_id": draft_id,
             "kind": "organic_%s" % sub,
             "channel": opts.channel,
             "account": opts.account,
             "target_url": opts.target_url or None,
+            "viewpoint_id": opts.viewpoint_id or None,
             "text": opts.text,
             "status": "QUEUED_REQUIRES_READBACK",
             "auto_dispatched": False,
             "readback_required": True,
+            "publish_receipt": None,
             "created_at": utc_now_iso(),
         }
+        store = PaceStore(workspace)
+        store.save_artifact("exports", draft_id, out)
+        store.append_event("organic.draft_queued", {"draft_id": draft_id, "channel": opts.channel, "kind": out["kind"]})
         print(json.dumps(out, ensure_ascii=False, indent=2))
+        return 0
+
+    if sub == "positioning-sign":
+        from .pace.brand_positioning import get_brand_positioning, sign_positioning_confirmation
+
+        p = argparse.ArgumentParser(prog="adovo organic positioning-sign")
+        p.add_argument("--seed-file", required=True)
+        p.add_argument("--author-id", required=True)
+        p.add_argument("--positioning-id", default="")
+        p.add_argument("--account-id", default="default")
+        p.add_argument("--expires-at", default=None)
+        p.add_argument("--out", default="")
+        opts = p.parse_args(rest)
+        store = PaceStore(workspace)
+        try:
+            seed_path = Path(opts.seed_file).expanduser().resolve()
+            store_root = store.root.resolve()
+            if seed_path == store_root or store_root in seed_path.parents:
+                raise ValueError("seed file must live outside the agent-writable workspace")
+            doc = (
+                store.load_artifact("decisions", opts.positioning_id)
+                if opts.positioning_id
+                else get_brand_positioning(store, account_id=opts.account_id)
+            )
+            if not isinstance(doc, dict) or doc.get("schema") != "adovo.brand-positioning/1":
+                raise ValueError("target brand positioning document not found")
+            receipt = sign_positioning_confirmation(
+                doc, author_id=opts.author_id, private_seed_hex=seed_path.read_text(encoding="utf-8").strip(),
+                expires_at=opts.expires_at,
+            )
+            if opts.out:
+                Path(opts.out).expanduser().resolve().write_text(
+                    json.dumps(receipt, ensure_ascii=False, indent=2), encoding="utf-8"
+                )
+        except (OSError, ValueError) as exc:
+            print(json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False))
+            return 2
+        print(json.dumps(receipt, ensure_ascii=False, indent=2))
+        return 0
+
+    if sub == "receipt":
+        p = argparse.ArgumentParser(prog="adovo organic receipt")
+        p.add_argument("--draft-id", required=True)
+        p.add_argument("--receipt-ref", default="")
+        opts = p.parse_args(rest)
+        store = PaceStore(workspace)
+        try:
+            doc = store.load_artifact("exports", opts.draft_id)
+        except FileNotFoundError:
+            print(json.dumps({"status": "error", "error": "organic draft not found: %s" % opts.draft_id}, ensure_ascii=False))
+            return 2
+        if not opts.receipt_ref.strip():
+            print(json.dumps({"status": "error", "error": "publish receipt requires --receipt-ref (external post URL or platform receipt id)"}, ensure_ascii=False))
+            return 2
+        doc["publish_receipt"] = {
+            "receipt_id": opts.receipt_ref.strip(),
+            "receipt_ref": opts.receipt_ref.strip(),
+            "recorded_at": utc_now_iso(),
+            "source": "operator_supplied_external_receipt",
+        }
+        doc["status"] = "PUBLISHED_RECEIPT_RECORDED"
+        store.save_artifact("exports", opts.draft_id, doc)
+        store.append_event("organic.publish_receipt_recorded", {"draft_id": opts.draft_id, "receipt_ref": opts.receipt_ref.strip()})
+        print(json.dumps(doc, ensure_ascii=False, indent=2))
         return 0
 
     if sub == "queue":
         p = argparse.ArgumentParser(prog="adovo organic queue")
         p.add_argument("--ledger-id", default=None)
         p.add_argument("--projection-id", default=None)
+        p.add_argument("--feedback-id", default=None)
         opts = p.parse_args(rest)
         store = PaceStore(workspace)
         ws = store.read_state()
-        lid = opts.ledger_id or ws.get("latest_ledger_id")
-        pid = opts.projection_id or ws.get("latest_projection_id")
-        if lid and pid:
-            doc = sync_growovo_organic_loop(store, ledger_id=lid, projection_id=pid)
-        else:
-            doc = {"status": "EMPTY_QUEUE", "note": "Run `adovo demo` or reconcile a paid ledger to seed winning angles into the organic queue."}
+        lid = opts.ledger_id or (ws.get("latest_ledger_id") if not opts.projection_id else None)
+        pid = opts.projection_id or (ws.get("latest_projection_id") if not opts.ledger_id and not opts.feedback_id else None)
+        fid = opts.feedback_id or (ws.get("latest_feedback_id") if not (opts.ledger_id or opts.projection_id) else None)
+        try:
+            doc = sync_growovo_organic_loop(
+                store,
+                inbound_organic_seeds=[],
+                feedback_id=fid,
+                ledger_id=lid,
+                projection_id=pid,
+            )
+        except (ValueError, FileNotFoundError) as exc:
+            print(json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False))
+            return 2
         print(json.dumps(doc, ensure_ascii=False, indent=2))
         return 0
 
@@ -333,7 +467,7 @@ def _handle_direct_grouped(workspace: Optional[str], group: str, sub: str, rest:
         print(json.dumps(out, ensure_ascii=False, indent=2))
         return 0
 
-    raise SystemExit("unknown `adovo organic` subcommand %r (run `adovo organic --help`)" % sub)
+    return None
 
 
 def preprocess_cli_argv(
@@ -370,6 +504,8 @@ def preprocess_cli_argv(
             mapped = _GROUP_TO_FLAT.get((head, sub))
             if mapped is not None:
                 return None, prefix + mapped + sub_rest
+            if head == "organic":
+                raise SystemExit("unknown `adovo organic` subcommand %r (run `adovo organic --help`)" % sub)
 
     if head in _TOP_DIALECT_ALIASES:
         return None, prefix + _TOP_DIALECT_ALIASES[head] + tail

@@ -294,6 +294,7 @@ def build_parser() -> argparse.ArgumentParser:
     cre_sub = p_cre.add_subparsers(dest="creative_op", required=True)
     p_crub = cre_sub.add_parser("rubric", help="Print structured multimodal review rubric & DNA axes for host LLM/VLM")
     p_crub.add_argument("--platform", default="wechat_official")
+    p_crub.add_argument("--content-format", default=None)
     p_crev = cre_sub.add_parser("review", help="Validate & calibrate a structured multimodal creative review JSON")
     p_crev.add_argument("--input", required=True)
     p_cdiv = cre_sub.add_parser("diversity", help="Check conceptual 5-axis Creative DNA anti-collapse across a batch JSON")
@@ -699,8 +700,9 @@ def _dispatch_main(args: argparse.Namespace, parser: argparse.ArgumentParser) ->
             return 0 if rep["verdict"] == "PASS" else 1
     if args.cmd == "creative":
         if args.creative_op == "rubric":
-            _emit(build_review_rubric(args.platform, account_context=get_creative_dna_leaderboard(store)))
-            return 0
+            rubric_doc = build_review_rubric(args.platform, content_format=args.content_format, account_context=get_creative_dna_leaderboard(store))
+            _emit(rubric_doc)
+            return 0 if rubric_doc.get("rubric") is not None else 1
         if args.creative_op == "review":
             res = validate_and_store_creative_review(store, **_load_json_file(args.input))
             _emit(res)

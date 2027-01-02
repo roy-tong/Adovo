@@ -349,7 +349,7 @@ def _dispatch_tool_call_inner(
         if pilot_op == "eval":
             return run_10_case_buyer_exam(persist_store=store)
         if pilot_op == "creative_rubric":
-            return build_review_rubric(str(payload.get("platform") or "wechat_official"), account_context=get_creative_dna_leaderboard(store))
+            return build_review_rubric(str(payload.get("platform") or "wechat_official"), content_format=payload.get("content_format"), account_context=get_creative_dna_leaderboard(store))
         if pilot_op == "creative_review":
             return validate_and_store_creative_review(store, **payload)
         if pilot_op == "creative_diversity":

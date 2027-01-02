@@ -26,6 +26,7 @@ from ..schemas import (
 )
 from ..store import PaceStore
 from ..verdicts import aggregate_from_items
+from ..pace.editorial_craft_gate import scan_editorial_craft_preflight
 
 WECHAT_GOAL_SPECS: Dict[str, Dict[str, Any]] = {
     "G1_READ": {
@@ -340,9 +341,17 @@ def score_wechat_article(
         if med > 0 and float(art_reads) < med * 0.6:
             findings.append({"id": "WX-BELOW-BASELINE", "severity": "warning", "verdict": "PASS_WITH_GAP", "summary": "该文自然阅读（%s）明显低于账号中位基线（%.0f），直接买量风险偏高。" % (art_reads, med), "suggestion": "建议优先换自然表现更好的文章，或先改标题与封面再小额测。"})
 
-    # Deterministic compliance scan
+    # Deterministic compliance & editorial craft scans
     comp_findings = scan_wechat_compliance("%s\n%s" % (title, body), extra_banned=extra_banned)
     findings.extend(comp_findings)
+    craft_findings = scan_editorial_craft_preflight(
+        title=title,
+        body=body,
+        platform="wechat_official",
+        html_body=article.get("html_body") or article.get("html"),
+        cover_svg=article.get("cover_svg"),
+    )
+    findings.extend(craft_findings)
 
     hard_preflight_verdict = aggregate_from_items(findings)
 

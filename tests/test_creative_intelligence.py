@@ -335,6 +335,116 @@ class CreativeIntelligenceTest(unittest.TestCase):
         assert mcp_pb is not None
         self.assertFalse(mcp_pb["result"]["isError"])
 
+    def test_editorial_craft_gate_copy_svg_and_cover_standards(self) -> None:
+        from adovo.pace.creative_playbooks import get_creative_playbook
+        from adovo.pace.editorial_craft_gate import scan_editorial_craft_preflight
+
+        # 1. Playbook & rubric encode 37/63 cover, 0.5s illustration, minimalist chart & clean copy rules
+        wx_pb = get_creative_playbook("wechat_official")
+        self.assertIn("37%", wx_pb["visual_spec"]["cover_composition_ratio"])
+        self.assertIn("0.5 秒", wx_pb["visual_spec"]["illustration_readability_rule"])
+        self.assertIn("<=80 字", wx_pb["visual_spec"]["inline_chart_rule"])
+        self.assertIn("公众号名：《篇名》", wx_pb["good_copy_patterns"]["attribution_and_cleanliness_rule"])
+        img_ids = {p["id"] for p in wx_pb["good_image_patterns"]}
+        self.assertIn("wx_img_37_63_editorial", img_ids)
+        self.assertIn("wx_img_minimal_chart", img_ids)
+
+        rub = build_review_rubric("wechat_official")
+        self.assertEqual(5, len(rub["rubric"]["dimensions"]))
+        self.assertEqual(100, sum(d["weight"] for d in rub["rubric"]["dimensions"]))
+        joined_rules = "\n".join(rub["strict_rules"])
+        self.assertIn("37/63", joined_rules)
+        self.assertIn("<=80", joined_rules)
+        self.assertIn("公众号名：《篇名》", joined_rules)
+
+        # 2. Bad reader copy triggers all 7 deterministic copy-craft warnings
+        bad_body = (
+            "团队落地 AI 一直卡在最后一公里，这本来就是两本账[1]。"
+            "算力如今便宜得像自来水，犯不着在流程上反复折腾。"
+            "（仅用于说明机制，不代表具体行业实测数据）\n\n"
+            "✦ 金句高亮 · 真正的分水岭\n"
+            "图注：工程师在工位核对交付（定制水彩插画）\n\n"
+            "最后留个问题：你们团队现在卡在哪一步？\n\n"
+            "本文启发来源：公众号「某号」：《某文》（本文开篇关于组织重构的视角均受其启发与引用）。\n\n"
+            "参考来源与数据说明\n1. 某行业白皮书 2026"
+        )
+        bad_hits = {h["id"] for h in scan_editorial_craft_preflight(title="普通团队的 AI 落地复盘", body=bad_body)}
+        for expected_id in (
+            "HP-CITE-INLINE",
+            "HP-TRAILING-REF",
+            "HP-VERBOSE-CREDIT",
+            "HP-DISCLAIMER-PAREN",
+            "HP-LEDGER-CLICHE",
+            "HP-MECHANICAL-CTA",
+            "HP-JARRING-CALLOUT",
+        ):
+            self.assertIn(expected_id, bad_hits)
+
+        # 3. Clean upgraded article + concise WeChat credit + literal financial wording passes with 0 hits
+        clean_body = (
+            "过去三个月我们核对了十二份真实的财务账单和项目复盘记录，发现真正拖慢进度的不是模型能力，而是交接边界含糊。\n"
+            "当我们把需求拆成可当场验收的三张清单后，返工次数下降了一大半，团队也终于敢把重复流程交给工具去跑。\n\n"
+            "本文写作参考与启发来源：\n"
+            "- 公众号「某深度观察」：《真实业务拆解样本》"
+        )
+        clean_html = (
+            "<p>真正拖慢进度的不是模型能力，而是<strong>交接边界含糊</strong>。</p>"
+            '<svg viewBox="0 0 760 220">'
+            '<text x="30" y="40">返工对比</text>'
+            '<text x="30" y="90">旧流程 4.2次</text>'
+            '<text x="30" y="140">新流程 1.1次</text>'
+            "</svg>"
+        )
+        good_cover_svg = (
+            '<svg viewBox="0 0 900 383" width="900" height="383">'
+            '<defs><clipPath id="c"><rect x="312" y="0" width="588" height="383"/></clipPath></defs>'
+            '<image x="312" y="0" width="588" height="383" clip-path="url(#c)"/>'
+            '<text x="44" y="160" font-size="50">边界不清</text>'
+            '<text x="44" y="226" font-size="50">再快也返工</text>'
+            "</svg>"
+        )
+        clean_pf = run_creative_hard_preflight(
+            title="三个月复盘后才看懂：拖慢团队的不是工具，而是交接边界",
+            body=clean_body,
+            platform="wechat_official",
+            cover_inspected=True,
+            cover_width=900,
+            cover_height=383,
+            html_body=clean_html,
+            cover_svg=good_cover_svg,
+        )
+        self.assertEqual("PASS", clean_pf["verdict"], clean_pf["checks"])
+        self.assertEqual([], clean_pf["checks"])
+
+        # 4. Dense PPT-like inline SVG & crushed left-whitespace cover SVG are caught deterministically
+        ppt_svg_html = (
+            '<svg viewBox="0 0 760 420">'
+            + "".join('<text x="20" y="%d">这是一段密密麻麻像PPT总结表一样的说明文字条目%d</text>' % (20 + i * 20, i) for i in range(12))
+            + '<text x="20" y="390">注：以上数字仅用于说明机制，非实测数据</text>'
+            + "</svg>"
+        )
+        crushed_cover_svg = (
+            '<svg viewBox="0 0 900 383" width="900" height="383">'
+            '<defs><clipPath id="c"><rect x="418" y="0" width="482" height="383"/></clipPath></defs>'
+            '<image x="418" y="0" width="482" height="383" clip-path="url(#c)"/>'
+            '<text x="40" y="60" font-size="14">专栏眉标 · 第12期</text>'
+            '<text x="40" y="170" font-size="44">标题第一行</text>'
+            '<text x="40" y="225" font-size="44">标题第二行</text>'
+            "</svg>"
+        )
+        scored = score_wechat_article({
+            "title": "三个月复盘后才看懂：拖慢团队的不是工具，而是交接边界",
+            "content": clean_body,
+            "cover_desc": "暖纸底配图",
+            "html_body": ppt_svg_html,
+            "cover_svg": crushed_cover_svg,
+        })
+        finding_ids = {f["id"] for f in scored["findings"]}
+        self.assertIn("HP-SVG-PPT-DENSE", finding_ids)
+        self.assertIn("HP-COVER-PROPORTION", finding_ids)
+        self.assertIn("HP-COVER-CLUTTER", finding_ids)
+        self.assertEqual("PASS_WITH_GAP", scored["hard_preflight_verdict"])
+
 
 if __name__ == "__main__":
     unittest.main()
